@@ -14,7 +14,7 @@ import struct
 from collections.abc import Iterator
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 pytestmark = pytest.mark.e2e
@@ -38,8 +38,8 @@ RABBITMQ_UI = _url("RABBITMQ_UI", 15672)
 
 
 @pytest.fixture(scope="module")
-def http() -> Iterator[httpx.Client]:
-    with httpx.Client(timeout=10) as client:
+def http() -> Iterator[httpx2.Client]:
+    with httpx2.Client(timeout=10) as client:
         yield client
 
 
@@ -71,7 +71,7 @@ def test_redis_answers_ping() -> None:
 # ---------------------------------------------------------------- RabbitMQ
 
 
-def test_rabbitmq_has_the_abtal_vhost_and_no_alarms(http: httpx.Client) -> None:
+def test_rabbitmq_has_the_abtal_vhost_and_no_alarms(http: httpx2.Client) -> None:
     auth = ("abtal", "abtal")
 
     vhost = http.get(f"{RABBITMQ_UI}/api/vhosts/abtal", auth=auth)
@@ -89,11 +89,11 @@ def test_rabbitmq_amqp_port_is_open() -> None:
 # ---------------------------------------------------------------- Meilisearch
 
 
-def test_meilisearch_is_available(http: httpx.Client) -> None:
+def test_meilisearch_is_available(http: httpx2.Client) -> None:
     assert http.get(f"{MEILISEARCH}/health").json() == {"status": "available"}
 
 
-def test_meilisearch_requires_the_master_key(http: httpx.Client) -> None:
+def test_meilisearch_requires_the_master_key(http: httpx2.Client) -> None:
     anonymous = http.get(f"{MEILISEARCH}/keys")
     with_key = http.get(
         f"{MEILISEARCH}/keys", headers={"Authorization": "Bearer abtal-local-master-key"}
@@ -106,7 +106,7 @@ def test_meilisearch_requires_the_master_key(http: httpx.Client) -> None:
 # ---------------------------------------------------------------- Keycloak
 
 
-def test_keycloak_publishes_the_realm_discovery_document(http: httpx.Client) -> None:
+def test_keycloak_publishes_the_realm_discovery_document(http: httpx2.Client) -> None:
     response = http.get(f"{KEYCLOAK}/realms/{REALM}/.well-known/openid-configuration")
 
     assert response.status_code == 200
@@ -124,7 +124,7 @@ def test_keycloak_publishes_the_realm_discovery_document(http: httpx.Client) -> 
     ],
 )
 def test_keycloak_tokens_carry_exactly_the_app_roles_and_api_audience(
-    http: httpx.Client, username: str, expected_roles: set[str]
+    http: httpx2.Client, username: str, expected_roles: set[str]
 ) -> None:
     response = http.post(
         f"{KEYCLOAK}/realms/{REALM}/protocol/openid-connect/token",
@@ -146,7 +146,7 @@ def test_keycloak_tokens_carry_exactly_the_app_roles_and_api_audience(
     assert claims["iss"] == f"{KEYCLOAK}/realms/{REALM}"
 
 
-def test_keycloak_web_client_rejects_sign_in_without_pkce(http: httpx.Client) -> None:
+def test_keycloak_web_client_rejects_sign_in_without_pkce(http: httpx2.Client) -> None:
     redirect_uri = "http://localhost:8000/auth/callback"
 
     response = http.get(

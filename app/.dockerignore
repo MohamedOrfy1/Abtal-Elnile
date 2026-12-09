@@ -1,0 +1,8 @@
+# Send only what the image needs; everything else (tests, tools, caches, .venv) stays out.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!plugins/
+**/__pycache__
+**/*.py[cod]
