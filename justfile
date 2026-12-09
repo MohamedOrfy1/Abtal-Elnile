@@ -63,7 +63,7 @@ ps:
 logs *services:
     docker compose logs --follow {{services}}
 
-# Start the local stack and print where everything is (the app joins in build step 3)
+# Start the local stack, then the API with reload on http://localhost:8000 (Ctrl+C stops the API)
 dev: up
     @echo "Local stack is up (credentials are local-only):"
     @echo "  Postgres     postgresql://abtal:abtal@localhost:${ABTAL_POSTGRES_PORT:-5432}/abtal"
@@ -71,11 +71,41 @@ dev: up
     @echo "  Redis        redis://localhost:${ABTAL_REDIS_PORT:-6379}/0"
     @echo "  Meilisearch  http://localhost:${ABTAL_MEILISEARCH_PORT:-7700}  (master key abtal-local-master-key)"
     @echo "  Keycloak     http://localhost:${ABTAL_KEYCLOAK_PORT:-8080}  (admin/admin; realm abtal: curator/curator, editor/editor)"
-    @echo "The app joins \`just dev\` in build step 3."
+    @echo "  API          http://localhost:${ABTAL_HTTP_PORT:-8000}  (docs at /docs)"
+    uv run --directory {{app}} abtal api --reload
 
-# Regenerate OpenAPI and run contract checks (build step 3+)
+# Regenerate contracts/openapi.yaml from the routes (CI fails if the committed file is stale)
 contracts:
-    @echo "just contracts arrives once routes exist (build step 3+)." >&2; exit 1
+    uv run --directory {{app}} python tools/export_openapi.py
+
+# Build the container image (one image for api, worker and adapter)
+image tag="abtal:dev":
+    docker build --tag {{tag}} {{app}}
+
+# Build the image and check each run mode starts and behaves (also run in CI)
+image-check tag="abtal:dev": (image tag)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    containers=()
+    trap 'docker rm --force "${containers[@]}" >/dev/null 2>&1 || true' EXIT
+    probe() {  # probe <mode>: start it, wait for liveness, check readiness and JSON logs
+        local name="abtal-check-$1-$$"
+        containers+=("$name")
+        docker run --detach --name "$name" --publish 127.0.0.1::8000 {{tag}} "$1" >/dev/null
+        local port; port=$(docker port "$name" 8000/tcp | head -n1 | sed 's/.*://')
+        for _ in $(seq 30); do
+            curl --fail --silent "http://127.0.0.1:$port/health/live" >/dev/null && break
+            sleep 1
+        done
+        curl --fail --silent --show-error "http://127.0.0.1:$port/health/ready"; echo "  <- $1 ready"
+        docker logs "$name" 2>&1 | head -n1 | jq --exit-status '.event' >/dev/null
+        echo "$1 logs are JSON"
+    }
+    test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
+    probe api
+    probe worker
+    status=0; docker run --rm {{tag}} adapter no-such-source >/dev/null 2>&1 || status=$?
+    test "$status" -eq 2 && echo "adapter with an unknown source exits 2"
 
 # End-to-end tests against the local stack, started if needed (extra args go to pytest)
 e2e *args: up
