@@ -1,40 +1,60 @@
-"""Command line for the one image and its three run modes (ADR-001, infra plan).
+"""Command line for the one image and its five run modes, one per workload (ADR-001, infra plan).
 
 - ``abtal api [--reload]``: public and curation API, web pages.
-- ``abtal worker``: event consumers and outbox relay, with health endpoints.
+- ``abtal worker``: event consumers.
+- ``abtal relay``: the outbox relay, one active at a time.
 - ``abtal adapter <source>``: one run of a source plug-in, for its Kubernetes CronJob.
+- ``abtal migrate``: Alembic upgrade to head, as an Argo CD PreSync Job.
+
+``api``, ``worker`` and ``relay`` serve ``/health/live`` and ``/health/ready`` for their probes.
 """
 
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
+import structlog
 import uvicorn
 from fastapi import FastAPI
 
 import abtal
-from abtal import adapter_runner, app, workers
+from abtal import adapter_runner, app, migrations, workers
+from abtal.platform import db
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import Settings
-from abtal.platform.telemetry import create_telemetry, install_globally
+from abtal.platform.telemetry import Telemetry, create_telemetry, install_globally
+from abtal.workers import relay, worker
+
+logger = structlog.get_logger(__name__)
+
+
+def _bootstrap(service_name: str) -> tuple[Settings, Telemetry, db.Database]:
+    """Per-process setup for a served run mode: logging, global telemetry, the database."""
+    settings = Settings()
+    configure_logging(settings)
+    telemetry = create_telemetry(settings, service_name)
+    install_globally(telemetry)
+    database = db.Database.from_settings(settings)
+    db.instrument(database, telemetry)
+    return settings, telemetry, database
+
+
+# uvicorn factories: they run in the serving process, including under --reload.
 
 
 def api_app() -> FastAPI:
-    """uvicorn factory for ``abtal api``; runs in the serving process, including under --reload."""
-    settings = Settings()
-    configure_logging(settings)
-    telemetry = create_telemetry(settings, app.SERVICE_NAME)
-    install_globally(telemetry)
-    return app.create_app(settings, telemetry)
+    settings, telemetry, database = _bootstrap(app.SERVICE_NAME)
+    return app.create_app(settings, telemetry, database=database)
 
 
 def worker_app() -> FastAPI:
-    """uvicorn factory for ``abtal worker``."""
-    settings = Settings()
-    configure_logging(settings)
-    telemetry = create_telemetry(settings, workers.SERVICE_NAME)
-    install_globally(telemetry)
-    return workers.create_worker_app(settings, telemetry)
+    settings, telemetry, database = _bootstrap(worker.SERVICE_NAME)
+    return workers.create_worker_app(settings, telemetry, database=database)
+
+
+def relay_app() -> FastAPI:
+    settings, telemetry, database = _bootstrap(relay.SERVICE_NAME)
+    return workers.create_relay_app(settings, telemetry, database=database)
 
 
 def _serve(factory: str, settings: Settings, args: argparse.Namespace) -> None:
@@ -62,19 +82,33 @@ def _run_adapter(settings: Settings, source: str) -> int:
         telemetry.shutdown()
 
 
+def _migrate(settings: Settings) -> int:
+    logger.info("migrate.started")
+    try:
+        migrations.upgrade(settings.database_url.get_secret_value())
+    except Exception:
+        logger.exception("migrate.failed")
+        return 1
+    logger.info("migrate.completed")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="abtal", description="Abtal El Nile")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     api = commands.add_parser("api", help="serve the public and curation API")
-    worker = commands.add_parser("worker", help="run event consumers and the outbox relay")
-    for server in (api, worker):
+    worker_cmd = commands.add_parser("worker", help="run the event consumers")
+    relay_cmd = commands.add_parser("relay", help="relay the outbox to RabbitMQ")
+    for server in (api, worker_cmd, relay_cmd):
         server.add_argument("--host", help="listen address (default: ABTAL_HTTP_HOST)")
         server.add_argument("--port", type=int, help="listen port (default: ABTAL_HTTP_PORT)")
     api.add_argument("--reload", action="store_true", help="restart on code changes (local)")
 
     adapter = commands.add_parser("adapter", help="run one source adapter once")
     adapter.add_argument("source", help="source plug-in key, e.g. squashinfo")
+
+    commands.add_parser("migrate", help="upgrade the database schema to the latest revision")
     return parser
 
 
@@ -88,6 +122,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             _serve("abtal.main:api_app", settings, args)
         case "worker":
             _serve("abtal.main:worker_app", settings, args)
+        case "relay":
+            _serve("abtal.main:relay_app", settings, args)
         case "adapter":
             return _run_adapter(settings, args.source)
+        case "migrate":
+            return _migrate(settings)
     return 0
