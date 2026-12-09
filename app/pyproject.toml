@@ -3,17 +3,31 @@ name = "abtal"
 version = "0.1.0"
 description = "Abtal El Nile: a bilingual platform for Egyptian athletes' profiles, results, rankings and records."
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "fastapi>=0.166.0",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "opentelemetry-sdk>=1.46.1",
+    "pydantic-settings>=2.16.4",
+    "structlog>=26.1.0",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[project.scripts]
+abtal = "abtal.main:main"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28",
+    "httpx2>=2.18.1",
     "import-linter>=2.17",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pyyaml>=6.0.4",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [build-system]
@@ -36,7 +50,7 @@ members = ["plugins/*"]
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "tools"]
 
 [tool.ruff.lint]
 select = [
@@ -66,7 +80,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004", "ANN"]
+"tests/**" = ["S101", "S104", "PLR2004", "ANN"]
+"tools/**" = ["T20"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -83,8 +98,15 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
-files = ["src", "tests"]
+files = ["src", "tests", "tools"]
 mypy_path = "src"
+# Several conftest.py files: name modules by their path (tests.unit.conftest, ...).
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+warn_required_dynamic_aliases = true
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
@@ -121,6 +143,17 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 [tool.importlinter]
 root_package = "abtal"
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Top level: main -> app | workers | adapter_runner -> modules -> sports -> platform"
+type = "layers"
+layers = [
+    "abtal.main",
+    "abtal.app | abtal.workers | abtal.adapter_runner",
+    "abtal.modules",
+    "abtal.sports",
+    "abtal.platform",
+]
 
 [[tool.importlinter.contracts]]
 name = "Module layers: api -> service -> repository -> domain"
