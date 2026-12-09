@@ -46,6 +46,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 ## Commands
 - `just dev` — start dependencies (compose) and the app with reload
 - `just up` / `just down` / `just reset` — start (wait for healthy), stop, or wipe the compose stack
+- `just migrate` / `just migration "<message>"` — upgrade the local database / autogenerate the next migration
 - `just test` — unit + integration (Testcontainers)
 - `just lint` — ruff, mypy, import-linter
 - `just contracts` — regenerate OpenAPI and run contract checks

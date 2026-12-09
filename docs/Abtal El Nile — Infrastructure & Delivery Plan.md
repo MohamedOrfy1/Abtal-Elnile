@@ -22,11 +22,11 @@ abtal-elnile/
 │   │   ├── web/               # Jinja2 templates, HTMX routes, static files
 │   │   ├── workers/           # outbox relay, event consumers
 │   │   ├── adapter_runner/    # runs a source plug-in politely
+│   │   ├── migrations/        # Alembic, inside the package so the image ships them
 │   │   └── main.py            # one image, five run modes: api | worker | relay | adapter | migrate
 │   ├── plugins/
 │   │   ├── sport_squash/  sport_swimming/  sport_weightlifting/  sport_pentathlon/
 │   │   └── source_squashinfo/  source_world_aquatics/  source_iwf/  source_uipm/
-│   ├── migrations/            # Alembic
 │   ├── tests/                 # unit/ integration/ contract/ e2e/ chaos/
 │   ├── Dockerfile
 │   └── pyproject.toml         # uv, ruff, mypy, import-linter, pytest config
