@@ -8,7 +8,7 @@ Abtal El Nile is a modular monolith with a microkernel core: a small, stable cor
 
 &#91;embedded content: architecture at a glance · core, 2 plug-in types, 3 run modes, 5 stores\]
 
-Plug-ins register with the core at startup; source plug-ins map what they fetch onto a sport plug-in's schema. The same image runs in three modes, so there is one codebase and one build.
+Plug-ins register with the core at startup; source plug-ins map what they fetch onto a sport plug-in's schema. The same image runs in five modes, one per workload: `api`, `worker` (event consumers), `relay` (outbox to RabbitMQ), `adapter` (one source run) and `migrate` (Alembic, before each deploy). There is one codebase and one build.
 
 ## Write path
 

@@ -62,3 +62,14 @@ def test_settings_are_immutable() -> None:
 
     with pytest.raises(ValidationError):
         settings.http_port = 9000  # type: ignore[misc]
+
+
+def test_connection_urls_default_to_the_local_stack_and_hide_passwords() -> None:
+    settings = Settings()
+
+    assert settings.database_url.get_secret_value() == (
+        "postgresql+asyncpg://abtal:abtal@localhost:5432/abtal"
+    )
+    assert settings.rabbitmq_url.get_secret_value() == "amqp://abtal:abtal@localhost:5672/abtal"
+    assert "abtal:abtal" not in repr(settings)
+    assert "abtal:abtal" not in settings.model_dump_json()
