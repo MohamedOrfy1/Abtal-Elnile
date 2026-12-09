@@ -55,15 +55,17 @@ All ports bind to `127.0.0.1`. If one clashes with something on your machine, co
 
 ## The app
 
-One image, three run modes (ADR-001):
+One image, five run modes, one per workload (ADR-001):
 
-| Command | What it runs | Health endpoints |
+| Command | What it runs | Ready when |
 | --- | --- | --- |
-| `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | `/health/live`, `/health/ready` |
-| `abtal worker` | Event consumers and the outbox relay (build step 4) | same, on its own port |
-| `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | none (a Job) |
+| `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | Postgres answers |
+| `abtal worker` | Event consumers | Postgres and RabbitMQ answer |
+| `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
+| `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | (a Job: no probes) |
+| `abtal migrate` | Alembic upgrade to head, as a PreSync Job before each deploy | (a Job: no probes) |
 
-Locally, `uv run --directory app abtal worker --port 8001` runs the worker next to the API.
+`api`, `worker` and `relay` serve `/health/live` and `/health/ready`. Locally, run the background modes next to the API on their own ports: `uv run --directory app abtal worker --port 8001` and `... abtal relay --port 8002`.
 
 Settings come from environment variables (`.env` is loaded by `just`):
 
@@ -72,7 +74,12 @@ Settings come from environment variables (`.env` is loaded by `just`):
 | `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry |
 | `ABTAL_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `ABTAL_LOG_FORMAT` | `auto` | `console`, `json`, or `auto`: console on a terminal, JSON otherwise |
-| `ABTAL_HTTP_HOST`, `ABTAL_HTTP_PORT` | `127.0.0.1`, `8000` | Where `api` and `worker` listen; the image sets `0.0.0.0` |
+| `ABTAL_HTTP_HOST`, `ABTAL_HTTP_PORT` | `127.0.0.1`, `8000` | Where `api`, `worker` and `relay` listen; the image sets `0.0.0.0` |
+| `ABTAL_DATABASE_URL` | the local stack's `abtal` database | `postgresql+asyncpg://...`; never logged |
+| `ABTAL_DATABASE_POOL_SIZE` | `5` | Connections per process (plus as many overflow) |
+| `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; never logged |
+| `ABTAL_RELAY_BATCH_SIZE`, `ABTAL_RELAY_POLL_INTERVAL_S` | `100`, `0.5` | Events per relay transaction; pause when the outbox is empty |
+| `ABTAL_CONSUMER_MAX_ATTEMPTS`, `ABTAL_CONSUMER_RETRY_DELAY_S` | `5`, `10` | Attempts before a message goes to the dead-letter queue; wait between attempts |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OpenTelemetry Collector (OTLP/HTTP); unset means spans are recorded but not exported |
 
 What every HTTP process does:
@@ -83,22 +90,40 @@ What every HTTP process does:
 - **Readiness**: `/health/ready` runs registered checks concurrently with a 2 s limit each and answers 503 if any fails. Liveness never checks dependencies.
 
 ```sh
-just contracts     # regenerate contracts/openapi.yaml from the routes (CI fails if it is stale)
-just image         # build the image
-just image-check   # build it, then check api and worker probes, JSON logs, non-root user, adapter exit code
+just migrate                    # upgrade the local database
+just migration "add athletes"   # autogenerate the next migration (m0002_add_athletes.py)
+just contracts                  # regenerate contracts/openapi.yaml from the routes (CI fails if stale)
+just image                      # build the image
+just image-check                # build it and run every mode against the local stack
 ```
+
+### Events: outbox, relay, consumers (ADR-005)
+
+```text
+request ─► unit of work ─┬─► module tables          (one Postgres transaction)
+                         └─► outbox row
+relay ─► SELECT unsent … FOR UPDATE SKIP LOCKED ─► abtal.events (topic, confirms) ─► mark sent
+abtal.events ─► <consumer>.q ─► handler + inbox row (one transaction) ─► ack
+                     │ failure                       after N failures
+                     └─► <consumer>.retry ─(delay)─► <consumer>.q   ─► <consumer>.dlq
+```
+
+- **Write side**: `async with unit_of_work(db) as uow:` gives one transaction; `uow.record_event(new_event(...), aggregate_id=...)` writes the event to the outbox in it, so the event exists exactly when the change does.
+- **Relay**: one active copy (Postgres advisory lock); publishes oldest first with broker confirms, then marks rows sent. A failure rolls the batch back and it goes out again, so delivery is at-least-once. It reports `abtal.outbox.oldest_unsent_age` for the "outbox lag" alert.
+- **Consumers**: subclass `EventConsumer` with a `name`, topic `bindings` (event types have three words, so `result.#`, not `result.*`) and `handle(event, uow)`. Each delivery claims the event in the inbox in the same transaction as the handler's writes, so a duplicate is skipped. A message that is not a valid event goes straight to the dead-letter queue.
+- **Tracing**: events carry the trace context of the request that raised them; the relay's publish span and the consumer's process span continue that trace.
 
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
 | `app/` | The Python application: uv workspace root and all tool config (`pyproject.toml`) |
-| `app/src/abtal/` | `main` (CLI), `app` (API process), `workers`, `adapter_runner`; `platform` (settings, logging, telemetry, HTTP base), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
+| `app/src/abtal/` | `main` (CLI), `app` (API process), `workers` (worker, relay), `adapter_runner`, `migrations` (Alembic, shipped in the image); `platform` (settings, logging, telemetry, HTTP base, database, unit of work, outbox, inbox, relay, consumers), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
 | `app/tools/` | Developer tooling, not shipped in the image (OpenAPI export) |
 | `app/Dockerfile` | The one image for all run modes |
 | `contracts/` | Generated OpenAPI spec (`just contracts`) |
 | `app/plugins/` | Sport and source plug-ins, one package each (workspace members) |
-| `app/tests/` | `unit`, `integration`, `contract`, `e2e` |
+| `app/tests/` | `unit`, `integration` (Testcontainers: real Postgres and RabbitMQ, same images as `compose.yaml`), `contract`, `e2e` |
 | `docs/` | Design documents |
 
 Module boundaries are enforced by [import-linter](https://import-linter.readthedocs.io/) contracts in `app/pyproject.toml`.
