@@ -22,10 +22,10 @@ Run `just` to list every command.
 
 ## Local stack
 
-`compose.yaml` runs the app's dependencies; the app itself runs on the host (build step 3).
+`compose.yaml` runs the app's dependencies; the app itself runs on the host with reload.
 
 ```sh
-just dev     # start everything, wait until healthy, print the URLs below
+just dev     # start the stack, wait until healthy, then run the API on :8000 with reload
 just e2e     # smoke tests against the running stack
 just ps      # status and health
 just logs keycloak
@@ -53,12 +53,50 @@ The realm is only imported into an empty database, so run `just reset` after edi
 
 All ports bind to `127.0.0.1`. If one clashes with something on your machine, copy `.env.example` to `.env` and change it; compose and `just` both read that file. Memory limits match the production cluster plan, so a service that outgrows its budget fails here first.
 
+## The app
+
+One image, three run modes (ADR-001):
+
+| Command | What it runs | Health endpoints |
+| --- | --- | --- |
+| `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | `/health/live`, `/health/ready` |
+| `abtal worker` | Event consumers and the outbox relay (build step 4) | same, on its own port |
+| `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | none (a Job) |
+
+Locally, `uv run --directory app abtal worker --port 8001` runs the worker next to the API.
+
+Settings come from environment variables (`.env` is loaded by `just`):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry |
+| `ABTAL_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `ABTAL_LOG_FORMAT` | `auto` | `console`, `json`, or `auto`: console on a terminal, JSON otherwise |
+| `ABTAL_HTTP_HOST`, `ABTAL_HTTP_PORT` | `127.0.0.1`, `8000` | Where `api` and `worker` listen; the image sets `0.0.0.0` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OpenTelemetry Collector (OTLP/HTTP); unset means spans are recorded but not exported |
+
+What every HTTP process does:
+
+- **Logs**: one structured line per event on stdout (JSON in containers), with `trace_id` and `span_id` when inside a request or job. One access-log line per request; health probes are not logged.
+- **Tracing**: OpenTelemetry spans for every request except probes; each response carries `X-Trace-Id`.
+- **Errors**: RFC 9457 problem details (`application/problem+json`) with `trace_id`; validation errors list JSON pointers. Unhandled errors never leak internals.
+- **Readiness**: `/health/ready` runs registered checks concurrently with a 2 s limit each and answers 503 if any fails. Liveness never checks dependencies.
+
+```sh
+just contracts     # regenerate contracts/openapi.yaml from the routes (CI fails if it is stale)
+just image         # build the image
+just image-check   # build it, then check api and worker probes, JSON logs, non-root user, adapter exit code
+```
+
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
 | `app/` | The Python application: uv workspace root and all tool config (`pyproject.toml`) |
-| `app/src/abtal/` | Core: `platform`, `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
+| `app/src/abtal/` | `main` (CLI), `app` (API process), `workers`, `adapter_runner`; `platform` (settings, logging, telemetry, HTTP base), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
+| `app/tools/` | Developer tooling, not shipped in the image (OpenAPI export) |
+| `app/Dockerfile` | The one image for all run modes |
+| `contracts/` | Generated OpenAPI spec (`just contracts`) |
 | `app/plugins/` | Sport and source plug-ins, one package each (workspace members) |
 | `app/tests/` | `unit`, `integration`, `contract`, `e2e` |
 | `docs/` | Design documents |
