@@ -92,13 +92,14 @@ image-check tag="abtal:dev": (image tag)
         local name="abtal-check-$1-$$"
         containers+=("$name")
         docker run --detach --name "$name" --publish 127.0.0.1::8000 {{tag}} "$1" >/dev/null
-        local port; port=$(docker port "$name" 8000/tcp | head -n1 | sed 's/.*://')
+        local port; port=$(docker port "$name" 8000/tcp | sed -n '1s/.*://p')
         for _ in $(seq 30); do
             curl --fail --silent "http://127.0.0.1:$port/health/live" >/dev/null && break
             sleep 1
         done
         curl --fail --silent --show-error "http://127.0.0.1:$port/health/ready"; echo "  <- $1 ready"
-        docker logs "$name" 2>&1 | head -n1 | jq --exit-status '.event' >/dev/null
+        # Every line must be a JSON event (no `head`: it would SIGPIPE docker logs under pipefail).
+        docker logs "$name" 2>&1 | jq --exit-status --slurp 'length > 0 and all(.[]; has("event"))' >/dev/null
         echo "$1 logs are JSON"
     }
     test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
