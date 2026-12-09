@@ -50,6 +50,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 - `just lint` — ruff, mypy, import-linter
 - `just contracts` — regenerate OpenAPI and run contract checks
 - `just e2e` — end-to-end against the compose stack
+- `just image-check` — build the image and smoke-test the api, worker and adapter run modes
 
 ## Testing
 - Unit tests for domain and plug-ins; integration tests with real Postgres and RabbitMQ (Testcontainers), never mocks for the database.
