@@ -1,0 +1,61 @@
+# Python tools run from app/'s locked environment (`uv run`), so pre-commit,
+# `just lint` and CI always use the same versions from uv.lock.
+default_install_hook_types: [pre-commit]
+fail_fast: false
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: detect-private-key
+      - id: check-case-conflict
+
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: uv lock --check
+        entry: uv lock --directory app --check
+        language: system
+        files: ^app/(pyproject\.toml|uv\.lock|plugins/[^/]+/pyproject\.toml)$
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --directory app ruff check --fix
+        language: system
+        types_or: [python, pyi]
+        files: ^app/
+        pass_filenames: false
+
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --directory app ruff format
+        language: system
+        types_or: [python, pyi]
+        files: ^app/
+        pass_filenames: false
+
+      - id: mypy
+        name: mypy (strict)
+        entry: uv run --directory app mypy
+        language: system
+        types_or: [python, pyi]
+        files: ^app/
+        pass_filenames: false
+
+      - id: import-linter
+        name: import-linter
+        entry: uv run --directory app lint-imports
+        language: system
+        types_or: [python, pyi, toml]
+        files: ^app/
+        pass_filenames: false
