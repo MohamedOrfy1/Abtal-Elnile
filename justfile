@@ -3,6 +3,9 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# .env (see .env.example) overrides local ports for compose and for the tests alike.
+set dotenv-load
+
 app := "app"
 
 # List available recipes
@@ -31,20 +34,49 @@ fmt:
 
 # Unit + integration tests (extra args go to pytest)
 test *args:
-    uv run --directory {{app}} pytest {{args}}
+    uv run --directory {{app}} pytest -m "not e2e" {{args}}
 
 # Run every pre-commit hook against all files
 pre-commit:
     uv run --directory {{app}} pre-commit run --all-files --config ../.pre-commit-config.yaml
 
-# Start dependencies and the app with reload (build step 2/3)
-dev:
-    @echo "just dev arrives in build step 2 (compose.yaml) and step 3 (app)." >&2; exit 1
+# ---------------------------------------------------------------- local stack (compose.yaml)
+
+# Start the local stack and wait until every service is healthy
+up:
+    docker compose up --detach --wait --wait-timeout 300
+
+# Stop the local stack, keeping its data
+down:
+    docker compose down
+
+# Stop the local stack and delete its data (the Keycloak realm is re-imported on the next `up`)
+[confirm("Delete all local Postgres, RabbitMQ and Meilisearch data? [y/N]")]
+reset:
+    docker compose down --volumes --remove-orphans
+
+# Show the local stack's services and their health
+ps:
+    docker compose ps
+
+# Follow local stack logs (all services, or the ones named)
+logs *services:
+    docker compose logs --follow {{services}}
+
+# Start the local stack and print where everything is (the app joins in build step 3)
+dev: up
+    @echo "Local stack is up (credentials are local-only):"
+    @echo "  Postgres     postgresql://abtal:abtal@localhost:${ABTAL_POSTGRES_PORT:-5432}/abtal"
+    @echo "  RabbitMQ     amqp://abtal:abtal@localhost:${ABTAL_RABBITMQ_PORT:-5672}/abtal  (UI http://localhost:${ABTAL_RABBITMQ_UI_PORT:-15672})"
+    @echo "  Redis        redis://localhost:${ABTAL_REDIS_PORT:-6379}/0"
+    @echo "  Meilisearch  http://localhost:${ABTAL_MEILISEARCH_PORT:-7700}  (master key abtal-local-master-key)"
+    @echo "  Keycloak     http://localhost:${ABTAL_KEYCLOAK_PORT:-8080}  (admin/admin; realm abtal: curator/curator, editor/editor)"
+    @echo "The app joins \`just dev\` in build step 3."
 
 # Regenerate OpenAPI and run contract checks (build step 3+)
 contracts:
     @echo "just contracts arrives once routes exist (build step 3+)." >&2; exit 1
 
-# End-to-end tests against the compose stack (build step 8)
-e2e:
-    @echo "just e2e arrives with the first end-to-end slice (build step 8)." >&2; exit 1
+# End-to-end tests against the local stack, started if needed (extra args go to pytest)
+e2e *args: up
+    uv run --directory {{app}} pytest tests/e2e -m e2e --no-cov {{args}}
