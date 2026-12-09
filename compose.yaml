@@ -133,6 +133,11 @@ services:
         limits:
           memory: 1G
 
+networks:
+  default:
+    # A fixed name, so `just image-check` can run the app image on this network.
+    name: abtal
+
 volumes:
   postgres_data:
   rabbitmq_data:

@@ -171,7 +171,7 @@ Events are facts in the past tense, versioned in their name, and carry IDs rathe
 | `competition.updated.v1` | Competition details change | `competition_id` | Search, cache purge |
 | `ingestion.batch_completed.v1` | An adapter run or CSV import finishes staging | `batch_id`, `source_key`, `staged`, `failed` | Curator review queue counters, metrics |
 
-**Routing.** One topic exchange, `abtal.events`, with the event type as routing key. Each consumer has its own durable queue (for example `rankings.q` bound to `result.*` and `athlete.merged.*`) and its own dead-letter queue.
+**Routing.** One topic exchange, `abtal.events`, with the event type as routing key. Each consumer has its own durable queue (for example `rankings.q` bound to `result.#` and `athlete.merged.*`; event types have three words and `*` matches exactly one) and its own dead-letter queue.
 
 ## Invariants
 

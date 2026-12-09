@@ -46,6 +46,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 ## Commands
 - `just dev` — start dependencies (compose) and the app with reload
 - `just up` / `just down` / `just reset` — start (wait for healthy), stop, or wipe the compose stack
+- `just migrate` / `just migration "<message>"` — upgrade the local database / autogenerate the next migration
 - `just test` — unit + integration (Testcontainers)
 - `just lint` — ruff, mypy, import-linter
 - `just contracts` — regenerate OpenAPI and run contract checks
@@ -62,7 +63,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 1. Repo skeleton: uv workspace, pyproject (ruff, mypy strict, pytest, import-linter), pre-commit, justfile, CI with lint.
 2. Local stack: compose.yaml with Postgres, RabbitMQ, Redis, Meilisearch, Keycloak.
 3. App skeleton: settings, structured logging, OpenTelemetry, /health, entry points api|worker|adapter, Dockerfile.
-4. Platform core: async SQLAlchemy, unit of work, outbox, inbox, relay, consumer base; Alembic baseline; integration tests.
+4. Platform core: async SQLAlchemy, unit of work, outbox, inbox, relay, consumer base; Alembic baseline; `relay` and `migrate` run modes; integration tests.
 5. Sports kernel: plug-in protocols, registry, startup checks, contract suite.
 6. Squash and swimming plug-ins (shape the contract before freezing it).
 7. Athletes and competitions modules.

@@ -7,7 +7,7 @@ name, so the Collector's usual configuration works unchanged.
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field
+from pydantic import BeforeValidator, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,3 +50,17 @@ class Settings(BaseSettings):
     # OTLP/HTTP base URL of the OpenTelemetry Collector, e.g. http://otel-collector:4318.
     # Unset: spans are still recorded (trace IDs in logs and responses) but not exported.
     otlp_endpoint: str | None = Field(default=None, alias="OTEL_EXPORTER_OTLP_ENDPOINT")
+
+    # Defaults match the local stack in compose.yaml; production sets them from Sealed Secrets.
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://abtal:abtal@localhost:5432/abtal")
+    database_pool_size: int = Field(default=5, ge=1)
+    rabbitmq_url: SecretStr = SecretStr("amqp://abtal:abtal@localhost:5672/abtal")
+
+    # Outbox relay (ADR-005).
+    relay_batch_size: int = Field(default=100, ge=1)
+    relay_poll_interval_s: float = Field(default=0.5, gt=0)
+
+    # Event consumers: attempts before a message goes to its dead-letter queue, and the delay
+    # between attempts.
+    consumer_max_attempts: int = Field(default=5, ge=1)
+    consumer_retry_delay_s: float = Field(default=10.0, gt=0)
