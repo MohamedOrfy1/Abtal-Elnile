@@ -1,0 +1,139 @@
+# Local dependencies for development and end-to-end tests (build step 2).
+#
+#   just up      start everything and wait until it is healthy
+#   just down    stop, keeping data;  just reset  stop and delete data
+#
+# Credentials here are for local development only. Production uses Sealed Secrets (infra plan).
+# Ports bind to 127.0.0.1 only; override them in .env (see .env.example) if they clash.
+# Memory limits mirror the production cluster plan, so memory surprises show up here first.
+
+name: abtal
+
+services:
+  postgres:
+    # Debian (glibc) variant, like CloudNativePG's images, so collation and sort order match prod.
+    image: postgres:17.12-trixie
+    environment:
+      POSTGRES_USER: abtal
+      POSTGRES_PASSWORD: abtal
+      POSTGRES_DB: abtal
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Creates the keycloak database and role on first start.
+      - ./compose/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${ABTAL_POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      # Over TCP, so it stays unhealthy while the init scripts run on the socket-only temp server.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=abtal", "--dbname=abtal"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    # A fixed hostname keeps the node name (rabbit@rabbitmq), so data survives container recreation.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: abtal
+      RABBITMQ_DEFAULT_PASS: abtal
+      RABBITMQ_DEFAULT_VHOST: abtal
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${ABTAL_RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${ABTAL_RABBITMQ_UI_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "--quiet", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  redis:
+    image: redis:8.12.2-alpine
+    # Cache only: no persistence, it starts empty (infra plan, disaster recovery).
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${ABTAL_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.0
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: abtal-local-master-key
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch_data:/meili_data
+    ports:
+      - "127.0.0.1:${ABTAL_MEILISEARCH_PORT:-7700}:7700"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    # Imports compose/keycloak/*.json on first start only; `just reset` to re-import after editing.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./compose/keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - "127.0.0.1:${ABTAL_KEYCLOAK_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl; ask the management port with bash's /dev/tcp instead.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  meilisearch_data:
