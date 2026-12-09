@@ -8,13 +8,18 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from abtal import adapter_runner, main
+from abtal import adapter_runner, main, migrations
 from abtal.app import create_app
+from abtal.platform import db as db_module
+from abtal.platform.db import Database
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import LogFormat, Settings
-from abtal.workers import create_worker_app
+from abtal.workers import create_relay_app, create_worker_app
 
 pytestmark = pytest.mark.unit
+
+UNREACHABLE_POSTGRES = "postgresql+asyncpg://abtal:abtal@127.0.0.1:1/abtal"
+UNREACHABLE_RABBITMQ = "amqp://abtal:abtal@127.0.0.1:1/"
 
 
 @pytest.fixture
@@ -75,20 +80,74 @@ def test_a_command_is_required() -> None:
     assert exited.value.code == 2
 
 
-@pytest.mark.parametrize("factory", [main.api_app, main.worker_app])
+@pytest.mark.parametrize("factory", [main.api_app, main.worker_app, main.relay_app])
 def test_uvicorn_factories_build_apps_with_health_probes(
     monkeypatch: pytest.MonkeyPatch, factory: Any
 ) -> None:
     monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+    monkeypatch.setattr(db_module, "instrument", lambda _database, _telemetry: None)
 
-    with TestClient(factory()) as client:
-        assert client.get("/health/live").json() == {"status": "ok"}
+    client = TestClient(factory())  # lifespan not started: nothing connects anywhere
+
+    assert client.get("/health/live").json() == {"status": "ok"}
 
 
-@pytest.mark.parametrize("create", [create_app, create_worker_app])
-def test_apps_build_with_default_settings(create: Any) -> None:
-    with TestClient(create()) as client:
-        assert client.get("/health/ready").status_code == 200
+def test_relay_serves_the_relay_factory(
+    uvicorn_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
+) -> None:
+    main.main(["relay"])
+
+    [(args, _)] = uvicorn_calls
+    assert args == ("abtal.main:relay_app",)
+
+
+def test_api_is_not_ready_without_postgres() -> None:
+    app = create_app(database=Database(UNREACHABLE_POSTGRES))
+
+    with TestClient(app) as client:
+        response = client.get("/health/ready")
+
+    assert response.status_code == 503
+    assert response.json()["checks"]["postgres"]["status"] == "fail"
+
+
+@pytest.mark.parametrize("create", [create_worker_app, create_relay_app])
+def test_worker_and_relay_are_not_ready_without_postgres_and_rabbitmq(
+    monkeypatch: pytest.MonkeyPatch, create: Any
+) -> None:
+    monkeypatch.setenv("ABTAL_DATABASE_URL", UNREACHABLE_POSTGRES)
+    monkeypatch.setenv("ABTAL_RABBITMQ_URL", UNREACHABLE_RABBITMQ)
+
+    response = TestClient(create()).get("/health/ready")  # lifespan would fail to connect
+
+    assert response.status_code == 503
+    checks = response.json()["checks"]
+    assert (checks["postgres"]["status"], checks["rabbitmq"]["status"]) == ("fail", "fail")
+
+
+def test_migrate_upgrades_the_configured_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    upgraded: list[str] = []
+    monkeypatch.setattr(migrations, "upgrade", upgraded.append)
+    monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://abtal:secret@db:5432/abtal")
+
+    assert main.main(["migrate"]) == 0
+    assert upgraded == ["postgresql+asyncpg://abtal:secret@db:5432/abtal"]
+
+
+def test_a_failed_migration_exits_1_and_logs_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_url: str) -> None:
+        raise RuntimeError("relation already exists")
+
+    monkeypatch.setattr(migrations, "upgrade", fail)
+    stream = io.StringIO()
+    monkeypatch.setattr(main, "configure_logging", lambda s: configure_logging(s, stream=stream))
+    monkeypatch.setenv("ABTAL_LOG_FORMAT", "json")
+
+    assert main.main(["migrate"]) == 1
+
+    events = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert [event["event"] for event in events] == ["migrate.started", "migrate.failed"]
+    assert events[1]["exception"][0]["exc_value"] == "relation already exists"
 
 
 def test_unknown_adapter_source_fails_with_exit_code_2(monkeypatch: pytest.MonkeyPatch) -> None:

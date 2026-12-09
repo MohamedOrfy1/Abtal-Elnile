@@ -1,0 +1,62 @@
+"""``abtal worker``: runs every module's event consumers."""
+
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from faststream.rabbit import RabbitBroker
+
+from abtal.platform import messaging
+from abtal.platform.consumers import EventConsumer, RetryPolicy, declare_topology, subscribe
+from abtal.platform.db import Database
+from abtal.platform.http import HealthChecks, create_http_app
+from abtal.platform.settings import Settings
+from abtal.platform.telemetry import Telemetry, create_telemetry
+
+SERVICE_NAME = "abtal-worker"
+
+logger = structlog.get_logger(__name__)
+
+
+def registered_consumers() -> list[EventConsumer]:
+    """Module consumers (rankings, records, search, cache purge) are added here from step 7."""
+    return []
+
+
+def create_worker_app(
+    settings: Settings | None = None,
+    telemetry: Telemetry | None = None,
+    *,
+    database: Database | None = None,
+    broker: RabbitBroker | None = None,
+    consumers: Sequence[EventConsumer] | None = None,
+) -> FastAPI:
+    settings = settings or Settings()
+    telemetry = telemetry or create_telemetry(settings, SERVICE_NAME)
+    db = database or Database.from_settings(settings)
+    mq = broker or messaging.create_broker(settings.rabbitmq_url.get_secret_value())
+    active = list(registered_consumers() if consumers is None else consumers)
+    policy = RetryPolicy(settings.consumer_max_attempts, settings.consumer_retry_delay_s)
+    for consumer in active:
+        subscribe(mq, consumer, db, policy, tracer_provider=telemetry.tracer_provider)
+
+    checks = HealthChecks()
+    checks.add("postgres", db.ping)
+    checks.add("rabbitmq", lambda: messaging.check_ready(mq))
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await mq.connect()
+        await declare_topology(mq, active, policy)
+        await mq.start()
+        logger.info("worker.consuming", consumers=[consumer.name for consumer in active])
+        try:
+            yield
+        finally:
+            await mq.stop()
+            await db.dispose()
+
+    return create_http_app(
+        title="Abtal El Nile worker", telemetry=telemetry, health_checks=checks, lifespan=lifespan
+    )
