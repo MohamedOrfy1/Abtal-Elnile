@@ -1,0 +1,204 @@
+# Abtal El Nile — Domain Model & Schema
+
+Dec 9, 2026 · @Mohamed Orfy
+
+The domain has seven core modules, two plug-in types and one rule that shapes everything: a published result is never edited, only superseded. Sport-specific data lives in a versioned JSONB payload owned by the sport plug-in.
+
+## Modules
+
+&#91;embedded content: modules · 7 core modules in 3 layers, 2 plug-in types\]
+
+A module calls only the public service interfaces of lower layers, never another module's internals. Modules in the same layer share IDs, not calls: competitions stores an `athlete_id` but never imports the athletes module. import-linter enforces both rules in CI.
+
+## Entity relationships
+
+```mermaid
+erDiagram
+  ATHLETE ||--o{ ATHLETE_ALIAS : "known as"
+  ATHLETE ||--o{ ATHLETE_EXTERNAL_ID : "identified by"
+  ATHLETE ||--o{ AFFILIATION : has
+  ORGANIZATION ||--o{ AFFILIATION : has
+  SPORT ||--o{ DISCIPLINE : defines
+  SPORT ||--o{ CATEGORY : defines
+  SPORT ||--o{ COMPETITION : hosts
+  COMPETITION ||--|{ EVENT : contains
+  DISCIPLINE ||--o{ EVENT : "is run as"
+  CATEGORY ||--o{ EVENT : "is run as"
+  EVENT ||--o{ RESULT : "ranks finishers in"
+  EVENT ||--o{ MATCH : "is played as"
+  MATCH ||--|{ MATCH_SIDE : "has two"
+  ATHLETE ||--o{ MATCH_SIDE : "plays"
+  EVENT ||--o{ TEAM_ENTRY : has
+  TEAM_ENTRY ||--|{ TEAM_ENTRY_MEMBER : includes
+  ATHLETE ||--o{ TEAM_ENTRY_MEMBER : "competes in"
+  ATHLETE ||--o{ RESULT : achieves
+  TEAM_ENTRY ||--o{ RESULT : achieves
+  RESULT |o--o| RESULT : supersedes
+  SOURCE_DOCUMENT ||--o{ RESULT : "is evidence for"
+  SOURCE_DOCUMENT ||--o{ MATCH : "is evidence for"
+  INGESTION_BATCH ||--|{ STAGED_RESULT : stages
+  STAGED_RESULT ||--o{ MATCH_CANDIDATE : suggests
+  ATHLETE ||--o{ MATCH_CANDIDATE : "may be"
+  STAGED_RESULT |o--o| RESULT : becomes
+  RESULT ||--o{ RANKING_ENTRY : "is best in"
+  RESULT ||--o{ NATIONAL_RECORD : sets
+```
+
+Staged results live apart from results until an Editor publishes them, so nothing unreviewed can leak into public queries. Rankings and records point back to the result that earned them.
+
+## Table reference
+
+All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `created_at` and `updated_at`; they are left out below.
+
+**Athletes module**
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `athlete` | `id`, `slug`, `given_name_ar`, `family_name_ar`, `given_name_en`, `family_name_en`, `gender`, `birth_date`, `governorate`, `photo_key`, `status` (active, merged), `merged_into_id` | `slug` unique; `merged_into_id` required when `status = merged` |
+| `athlete_alias` | `athlete_id`, `name`, `lang` (ar, en), `normalized`, `kind` (spelling, transliteration, source) | Unique on (`athlete_id`, `normalized`); trigram index on `normalized` for matching |
+| `athlete_external_id` | `athlete_id`, `source_key`, `external_id` | Unique on (`source_key`, `external_id`): a UIPM licence number maps to exactly one athlete |
+| `organization` | `id`, `type` (club, national\_team, federation), `name_ar`, `name_en`, `country` |  |
+| `affiliation` | `athlete_id`, `organization_id`, `sport_key`, `valid_from`, `valid_to` | Date ranges may not overlap per athlete, sport and organization type (exclusion constraint) |
+
+**Sports and competitions modules**
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `sport` | `key`, `name_ar`, `name_en`, `plugin_version` | Synced from the plug-in registry at startup; never edited by hand |
+| `discipline` | `sport_key`, `key`, `name_ar`, `name_en` | For example swimming `100_free_lcm`, pentathlon `individual` |
+| `category` | `id`, `sport_key`, `gender`, `age_group`, `weight_class` | `weight_class` only where the sport uses it |
+| `competition` | `id`, `sport_key`, `name_ar`, `name_en`, `level` (local, national, continental, world), `start_date`, `end_date`, `city`, `country` |  |
+| `event` | `id`, `competition_id`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches |
+| `team_entry` and `team_entry_member` | `id`, `event_id`, `organization_id`; members: `athlete_id`, `leg_order` | Relays in swimming and pentathlon |
+| `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance`, `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable |
+| `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one |
+
+**Matches** (head-to-head contests inside an event)
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `match` | `id`, `event_id`, `round` (for example R32, QF, SF, F), `order_in_round`, `played_at`, `winner_side`, `payload` (JSONB), `schema_version`, `status` | Squash matches with game scores; pentathlon fencing bouts. Validated by the sport plug-in's match schema |
+| `match_side` | `match_id`, `side` (1, 2), `athlete_id` or `team_entry_id`, `score_summary` | Exactly two sides per match; a side is one athlete or one team |
+
+Placements in the event (winner, runner-up, quarter-finalist) are results and feed rankings. Matches feed head-to-head history (US-04).
+
+**Curation module**
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `ingestion_batch` | `id`, `kind` (adapter, csv, manual), `source_key`, `started_by`, `status` | One per adapter run or CSV upload |
+| `staged_result` | `id`, `batch_id`, `external_key`, raw athlete fields, `payload`, `schema_version`, `validation_errors`, `match_status` (unmatched, suggested, confirmed, new), `athlete_id`, `review_status` (pending, verified, rejected, published), `entered_by`, `verified_by` | `external_key` unique: re-running an adapter cannot duplicate; `verified_by <> entered_by` |
+| `match_candidate` | `staged_result_id`, `athlete_id`, `score`, `reasons` | Suggested matches, ranked by score |
+| `audit_log` | `id` (bigserial), `actor`, `action`, `entity_type`, `entity_id`, `before`, `after`, `at` | Append-only: the app's database role has no UPDATE or DELETE on it |
+
+**Rankings module (read models)**
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `ranking_entry` | `sport_key`, `discipline_key`, `category_id`, `season`, `rank`, `athlete_id`, `best_result_id`, `performance`, `computed_at` | Rebuilt per ranking by the sport plug-in; never written by hand |
+| `national_record` | `sport_key`, `discipline_key`, `category_id`, `condition`, `result_id`, `athlete_id`, `performance`, `set_on`, `is_current` | One current record per key (partial unique index); old rows are the record history. `condition` covers pool length and similar |
+
+**Platform and API**
+
+| Table | Key columns | Constraints and notes |
+| --- | --- | --- |
+| `outbox` | `id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload`, `trace_context`, `created_at`, `sent_at` | Partial index on unsent rows |
+| `inbox` | `consumer`, `event_id`, `processed_at` | Primary key (`consumer`, `event_id`): each handler processes an event once |
+| `api_key` | `id`, `key_hash`, `owner`, `tier`, `revoked_at` | Only the hash is stored |
+
+## Result lifecycle
+
+&#91;embedded content: result lifecycle · 7 states, publish is the only way into result\]
+
+A correction publishes a new result whose `supersedes_id` points at the old one, so history and citations stay intact. Every transition writes the audit log, and every transition into or out of Published writes an outbox event.
+
+## Plug-in contracts
+
+Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it.
+
+```python
+from typing import Protocol, Iterable
+from datetime import date
+
+class SportPlugin(Protocol):
+    key: str                                   # "pentathlon"
+    contract_version: int                      # 1
+    disciplines: list[DisciplineSpec]
+    categories: list[CategorySpec]
+    schemas: dict[int, dict]                   # schema_version -> JSON Schema (results)
+    current_schema_version: int
+    match_schemas: dict[int, dict] | None      # head-to-head sports only (squash, pentathlon fencing)
+
+    def validate(self, payload: dict, schema_version: int) -> list[ValidationIssue]: ...
+    def validate_match(self, payload: dict, schema_version: int) -> list[ValidationIssue]: ...
+    def performance(self, payload: dict, schema_version: int) -> Performance: ...
+    def season_of(self, event_date: date) -> str: ...  # v1: calendar year
+    def rank(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]: ...
+    def is_record(self, candidate: RankingInput, current: RankingInput | None) -> bool: ...
+    def csv_mapping(self) -> CsvMapping: ...
+
+class SourcePlugin(Protocol):
+    key: str                                   # "uipm"
+    sport_key: str                             # "pentathlon"
+    contract_version: int
+    rate_limit: RateLimit                      # e.g. 1 request every 2 s
+
+    def plan(self, since: date) -> Iterable[FetchTask]: ...
+    def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument: ...
+    def parse(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn]: ...
+```
+
+**Supporting types**
+
+- `Performance`: a comparable value plus a direction, for example 1,512 points (higher is better) or 54.21 s (lower is better).
+- `RankingInput`: one athlete's best published performance in the ranking window, with result ID and date.
+- `StagedResultIn`: external key, raw athlete fields (names, licence number, nation, date of birth), event details and the payload. Matching to real athletes is the core's job, never the plug-in's.
+
+**Contract tests.** A shared pytest suite runs against every registered plug-in: schemas are valid JSON Schema, each fixture payload validates, `performance()` orders fixtures correctly, `rank()` is deterministic, and `parse()` turns each saved source page into the expected staged results.
+
+## Events
+
+Events are facts in the past tense, versioned in their name, and carry IDs rather than whole objects; consumers read current state from Postgres. Every event has the same envelope: `event_id`, `event_type`, `occurred_at`, `actor`, `trace_context`, `payload`.
+
+| Event | Emitted when | Payload | Consumers |
+| --- | --- | --- | --- |
+| `result.published.v1` | An Editor publishes a verified staged result | `result_id`, competition\_`event_id`, `athlete_ids`, `sport_key`, `ranking_keys` | Rankings, records, search, cache purge |
+| `result.corrected.v1` | A published result is replaced by a corrected one | `old_result_id`, `new_result_id`, `athlete_ids`, `ranking_keys` | Rankings, records, search, cache purge |
+| `result.retracted.v1` | A published result is withdrawn | `result_id`, `athlete_ids`, `ranking_keys`, `reason` | Rankings, records, search, cache purge |
+| `match.published.v1` | An Editor publishes a verified match | `match_id`, competition\_`event_id`, `athlete_ids` | Head-to-head summaries, cache purge |
+| `athlete.updated.v1` | Names, aliases, photo or affiliations change | `athlete_id`, `changed_fields` | Search, cache purge |
+| `athlete.merged.v1` | Two athlete records are merged | `from_athlete_id`, `into_athlete_id` | Rankings, records, search, cache purge (old URL redirects) |
+| `competition.updated.v1` | Competition details change | `competition_id` | Search, cache purge |
+| `ingestion.batch_completed.v1` | An adapter run or CSV import finishes staging | `batch_id`, `source_key`, `staged`, `failed` | Curator review queue counters, metrics |
+
+**Routing.** One topic exchange, `abtal.events`, with the event type as routing key. Each consumer has its own durable queue (for example `rankings.q` bound to `result.*` and `athlete.merged.*`) and its own dead-letter queue.
+
+## Invariants
+
+Each rule names where it is enforced. Rules in the database hold even if a service has a bug.
+
+| Rule | Enforced by |
+| --- | --- |
+| A published result is never updated; a correction inserts a new row with `supersedes_id` and marks the old one `superseded` | Service, plus a trigger that rejects UPDATE of payload, rank or athlete on published rows |
+| A result belongs to exactly one athlete or one team entry | CHECK constraint |
+| The payload validates against its sport's schema version, and `schema_version` never changes after publishing | Service (via the sport plug-in) on stage and publish |
+| Re-running an adapter or re-uploading a CSV never creates duplicates | Unique `staged_result.external_key` and unique (`source_key`, `external_id`) on `athlete_external_id` |
+| Whoever entered a result cannot verify it | CHECK `verified_by <> entered_by`, plus a permission check in the service |
+| Only the `editor` role can publish, correct or retract | Service permission layer, from Keycloak roles |
+| One current national record per sport, discipline, category and condition | Partial unique index `WHERE is_current` |
+| A merged athlete has no results of its own and redirects to the surviving athlete | Merge runs in one transaction; CHECK on `status` and `merged_into_id` |
+| The audit log is append-only | Database grants: no UPDATE or DELETE for the app role |
+| State changes and their events commit together | Outbox insert in the same transaction, in one shared unit-of-work helper |
+| Each consumer handles an event at most once | `inbox` primary key, checked in the same transaction as the handler's writes |
+| Public pages show no date of birth for athletes under 18 | Template and API serializer rule, with a test |
+
+## Decisions
+
+- **Events contain matches.** A competition holds events (for example men's singles); an event holds matches and the final placements. Placements are results and feed rankings; matches feed head-to-head history. The same structure covers pentathlon's fencing elimination bouts.
+- **Seasons are calendar years** (January to December) for all four sports in v1. Each plug-in's `season_of()` can change this later without touching the core. Records are all-time.
+- **UIPM publishes points per discipline.** Result pages list the total plus points and raw performance for each discipline (fencing, obstacle or riding, swimming, laser run). Older events use other formats (riding, or separate running and shooting), so the pentathlon plug-in ships one schema version per format.
+- **Athlete matching:**
+  - A source ID already linked to an athlete (for example a UIPM licence number) is confirmed automatically.
+  - A score of 0.85 or more, from name similarity in Arabic and English plus date of birth and nation, becomes the top suggestion; the curator confirms with one click.
+  - A score from 0.6 to 0.85 is listed as a possible match. Below 0.6, the curator is offered a new athlete.
+  - Names alone never confirm a match. Thresholds are tuned after the first real imports.

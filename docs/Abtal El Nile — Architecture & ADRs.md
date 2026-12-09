@@ -1,0 +1,200 @@
+# Abtal El Nile — Architecture & ADRs
+
+Dec 9, 2026 · @Mohamed Orfy
+
+Abtal El Nile is a modular monolith with a microkernel core: a small, stable core owns athletes, competitions, curation and events, and each sport and each data source is a plug-in. It ships as one FastAPI app plus workers on k3s.
+
+## Architecture at a glance
+
+&#91;embedded content: architecture at a glance · core, 2 plug-in types, 3 run modes, 5 stores\]
+
+Plug-ins register with the core at startup; source plug-ins map what they fetch onto a sport plug-in's schema. The same image runs in three modes, so there is one codebase and one build.
+
+## Write path
+
+&#91;embedded content: write path · one result from ingest to read models\]
+
+Public pages and the API read only the read models, so they stay fast and keep working if workers or RabbitMQ are down. Any read model can be rebuilt from Postgres.
+
+## ADR index
+
+All 11 ADRs are accepted; ADR-008 and ADR-010 are sized for the home server.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| ADR-001 | Modular monolith with a microkernel core: sports and sources are plug-ins | Accepted |
+| ADR-002 | Results stored as JSONB, validated by a versioned JSON Schema from the sport plug-in | Accepted |
+| ADR-003 | Python 3.13 and FastAPI, strictly typed, in a layered structure | Accepted |
+| ADR-004 | Server-rendered HTMX frontend with Jinja2 templates | Accepted |
+| ADR-005 | Transactional outbox, relayed to RabbitMQ, consumed by idempotent workers | Accepted |
+| ADR-006 | Meilisearch for bilingual athlete search, with our own Arabic name normalization | Accepted |
+| ADR-007 | Source adapters run as Kubernetes CronJobs and feed the review queue | Accepted |
+| ADR-008 | Single-node k3s on a home laptop behind Cloudflare Tunnel, set up by Ansible and Terraform, deployed by Argo CD | Accepted |
+| ADR-009 | Postgres run by CloudNativePG, with WAL backups to Cloudflare R2 | Accepted |
+| ADR-010 | Curator sign-in through Keycloak (OIDC, roles, MFA) | Accepted |
+| ADR-011 | OpenTelemetry for traces, metrics and logs, sent to Grafana Cloud's free tier | Accepted |
+
+## Application ADRs
+
+### ADR-001: Modular monolith with a microkernel core
+
+**Context.** The parts most likely to change are sports (rules, formats, scoring) and data sources (sites, page layouts). Everything else (athletes, competitions, curation, publishing) is the same for every sport. One developer has four weeks.
+
+**Decision.** One deployable application with a small core and two plug-in types:
+
+- **Core:** athlete identity and merging, organizations, competitions and events, the curation workflow (staging → verified → published), audit log, outbox and events, read-model projections, plug-in registry.
+- **Sport plug-ins:** versioned result schemas, validation, performance value, ranking rule, record rule, display template, CSV mapping.
+- **Source plug-ins:** fetch, parse, map to a sport schema, source IDs, rate limits, schedule.
+
+Plug-ins live in-repo under `plugins/`, are discovered through Python entry points and are validated at startup. They are pure: no database access, and no network access except a source plug-in's `fetch`. The core does all I/O. Import rules, checked in CI by import-linter, stop plug-ins from importing core internals and stop core modules from importing each other's internals.
+
+**Alternatives considered.**
+
+- *Microservices:* real network boundaries, but a month of plumbing (service discovery, distributed transactions, many pipelines) for no user-facing gain at this scale.
+- *Plain modular monolith:* simpler, but adding a sport would mean edits across several modules.
+
+**Consequences.**
+
+- Adding a sport or a source means adding a plug-in package with zero core changes. The demo will show this.
+- The plug-in API needs care. Squash and swimming are built first and the contract is extracted from them; weightlifting and pentathlon then prove it holds.
+- No hot-loading, sandboxing or third-party plug-ins: four sports don't need them.
+
+### ADR-002: Results as JSONB validated by versioned JSON Schemas
+
+**Context.** Each sport records results differently: game scores, times, lift attempts, per-discipline points. Pentathlon changed its format in 2025, so a sport's shape can change over time.
+
+**Decision.** Shared columns (athlete, event, rank, status, source, published\_at) are relational. The sport-specific part is a `payload` JSONB column plus `schema_version`. The sport plug-in owns the JSON Schemas and validates on write. Each result also stores a `performance` value computed by the plug-in, used for sorting and ranking.
+
+**Alternatives considered.** A table per sport (strong typing, but every new sport needs a migration and core queries multiply); entity-attribute-value (flexible but slow and hard to validate).
+
+**Consequences.** New sports need no migration. Old results keep their schema version forever, so a format change never rewrites history. Queries into the payload need GIN or expression indexes, added only where a query needs them.
+
+### ADR-003: Python 3.13 and FastAPI
+
+**Context.** The developer prefers Python. The workload is read-heavy and I/O-bound, with no heavy computation.
+
+**Decision.** FastAPI with Pydantic v2 and async SQLAlchemy 2.0, with Alembic for migrations. Layers inside each module: `api` → `service` → `domain` ← `repository`. Quality gates in CI: ruff, mypy in strict mode, pytest with Testcontainers for real Postgres and RabbitMQ, and contract tests against the OpenAPI spec.
+
+**Alternatives considered.** Go and Java/Spring send a stronger "backend" signal to some reviewers, but learning a new stack would eat the month.
+
+**Consequences.** Fast to build. The quality signal comes from typing, tests and structure rather than the language.
+
+### ADR-004: Server-rendered HTMX frontend
+
+**Context.** The frontend is not the focus. Public pages must be fast, cacheable at the edge, and work in Arabic (right-to-left) and English.
+
+**Decision.** Jinja2 templates rendered by FastAPI, with HTMX for partial updates (search-as-you-type, filters, curator review tables). There is no separate frontend app or build pipeline.
+
+**Alternatives considered.** Next.js: richer UI, but a second app, language and deployment.
+
+**Consequences.** One codebase. Public pages are plain HTML that Cloudflare can cache. Rich client-side interactions are limited, which v1 doesn't need.
+
+## Data flow ADRs
+
+### ADR-005: Transactional outbox, RabbitMQ and idempotent workers
+
+**Context.** Publishing a result must update rankings, records, search and caches within 60 seconds (PRD freshness target). Writing to the database and publishing a message are two systems; if one succeeds and the other fails, read models silently drift.
+
+**Decision.**
+
+1. A state change and its event are written in the same Postgres transaction: the event goes into an `outbox` table.
+2. A relay process reads unsent outbox rows (`FOR UPDATE SKIP LOCKED`), publishes them to RabbitMQ with publisher confirms, then marks them sent.
+3. Workers consume with FastStream. Each handler is idempotent: it records processed event IDs in an `inbox` table and skips duplicates.
+4. Failed messages retry with backoff, then go to a dead-letter queue with an alert.
+
+Events are versioned JSON with a schema in the repo (`result.published.v1`, `result.retracted.v1`, `athlete.merged.v1`).
+
+**Alternatives considered.** Kafka or Redpanda (replayable log, but heavy for one small VPS and more than this volume needs); Redis Streams (light, but weaker routing and dead-lettering); writing to the database and then publishing directly (the dual-write problem this ADR exists to avoid).
+
+**Consequences.** At-least-once delivery with effectively-once processing. Read models are eventually consistent. Any read model can be rebuilt by replaying from the database. One more component (RabbitMQ) to run and monitor.
+
+### ADR-006: Meilisearch for bilingual search
+
+**Context.** Fans type names in Arabic or English, with spelling variants (Mohamed, Mohammed, محمد) and typos. The cluster has limited memory.
+
+**Decision.** Meilisearch holds a search projection of athletes, clubs and competitions, updated by a worker on events. Before indexing and querying, our own normalizer folds Arabic letter variants (أ إ آ → ا, ة → ه, ى → ي, tashkeel removed) and adds known transliteration variants as synonyms.
+
+**Alternatives considered.** OpenSearch (powerful, but around 2 GB of RAM); Postgres with `pg_trgm` (no extra component, but weaker relevance and typo tolerance).
+
+**Consequences.** Good typo-tolerant search on a small footprint. Search is a rebuildable projection, never a source of truth. The normalizer is ours to test, which makes a good unit-test showcase.
+
+### ADR-007: Source adapters as plug-ins run by Kubernetes CronJobs
+
+**Context.** Results come from public sites (SquashInfo, World Aquatics, IWF, UIPM). Scraped data can be wrong, and sites can change layout or limit access.
+
+**Decision.** Each source is a source plug-in (ADR-001). A Kubernetes CronJob per source runs the shared adapter runner with that plug-in. The runner fetches politely (robots.txt, per-host rate limit, retries with backoff), saves each raw page to object storage as provenance, parses into staged results keyed on the source's own IDs, and hands them to the curation core. Nothing from an adapter is published without review.
+
+**Alternatives considered.** Celery beat or APScheduler inside the app (fewer moving parts, but scheduling becomes invisible and a crash affects the API).
+
+**Consequences.** Scheduling, history and retries are visible in Kubernetes. Re-runs never duplicate results. A layout change breaks one plug-in's parser tests, not the platform. Each source's terms of use must be checked before its adapter ships.
+
+## Platform ADRs
+
+### ADR-008: Single-node k3s on a home server
+
+**Context.** The server is the developer's old laptop: Ryzen 5 3500U (4 cores, 8 threads), 8 GB RAM, 512 GB SSD, on a home internet connection. Home connections usually have no static public IP, may sit behind carrier-grade NAT, and are hit by power and internet cuts.
+
+**Decision.**
+
+- Ubuntu Server 24.04 LTS, headless, with lid-close sleep disabled. An Ansible playbook hardens the OS (SSH keys only, firewall, automatic security updates) and installs k3s.
+- Single-node k3s, with Traefik as ingress.
+- Public traffic arrives through **Cloudflare Tunnel**: `cloudflared` runs in the cluster and keeps an outbound connection to Cloudflare. No router ports are opened, the home IP stays hidden, and it works behind carrier-grade NAT. TLS ends at Cloudflare, so cert-manager is not needed.
+- Terraform manages the cloud side: Cloudflare DNS, the tunnel, cache rules, R2 buckets and the Grafana Cloud stack.
+- Argo CD syncs the cluster from `deploy/` in Git. GitHub Actions builds, tests and scans images (Trivy) and pushes them to GitHub Container Registry; the laptop never builds.
+- Cloudflare caches public pages, so cached pages keep serving for a while when the laptop or the home internet is down.
+
+Memory budget (estimates, to be measured in week 4):
+
+| Component | RAM (GB) |
+| --- | --- |
+| OS and k3s system pods | 1.2 |
+| Postgres (CloudNativePG) | 1.0 |
+| Keycloak | 0.8 |
+| App: 2 API pods, 1 worker, 1 adapter job | 0.8 |
+| Argo CD | 0.5 |
+| Meilisearch | 0.4 |
+| RabbitMQ | 0.3 |
+| OpenTelemetry Collector | 0.15 |
+| Redis | 0.1 |
+| CloudNativePG operator | 0.1 |
+| cloudflared | 0.05 |
+| **Total** | **≈ 5.4 of 8** |
+
+**Alternatives considered.** A rented VPS (static IP and better uptime, but a monthly bill); port forwarding with dynamic DNS (exposes the home IP and fails behind carrier-grade NAT); Docker Compose (simpler, but no orchestration story).
+
+**Consequences.**
+
+- Infrastructure costs almost nothing: a domain name, plus the free tiers of Cloudflare, R2 and Grafana Cloud.
+- One machine and one disk: availability is limited by home power and internet. Offsite WAL backups to R2 (ADR-009) are essential.
+- Load tests report two numbers: the app measured on the local network, and through Cloudflare.
+- Moving to a cloud VPS later means rerunning the Ansible playbook on the new machine and pointing the tunnel at it.
+
+### ADR-009: Postgres run by CloudNativePG
+
+**Context.** The PRD sets RPO ≤ 15 minutes and RTO ≤ 1 hour, with a tested restore.
+
+**Decision.** The CloudNativePG operator runs Postgres 17 in the cluster, with continuous WAL archiving and daily base backups to Cloudflare R2. A scheduled job restores the latest backup into a scratch cluster each week and runs a smoke query.
+
+**Alternatives considered.** A plain StatefulSet with `pg_dump` (simpler, but no point-in-time recovery); managed Postgres (over budget).
+
+**Consequences.** Point-in-time recovery and a recorded restore test, both strong signals. The operator is one more thing to learn.
+
+### ADR-010: Curator sign-in through Keycloak
+
+**Context.** Only curators and editors sign in. The PRD asks for OIDC, roles and MFA for editors.
+
+**Decision.** Keycloak as the identity provider: OIDC authorization code flow with PKCE, realm roles `curator` and `editor`, and TOTP required for editors. The app validates tokens and maps roles to permissions.
+
+**Fit.** Keycloak needs about 0.8 GB, which fits in the server's memory budget (ADR-008). The fallback, built-in auth with argon2 and TOTP behind the same permission layer, stays documented in case memory runs short.
+
+**Consequences.** Standards-based auth that a reviewer will recognize. The app never stores curator passwords in the Keycloak setup.
+
+### ADR-011: OpenTelemetry to Grafana Cloud
+
+**Context.** The demo must show one published result traced from the API through RabbitMQ to rankings and search, plus dashboards for the PRD targets. Self-hosting Prometheus, Loki and Tempo would use more memory than the app itself.
+
+**Decision.** The app and workers are instrumented with OpenTelemetry (FastAPI, SQLAlchemy, aio-pika and httpx instrumentations), with trace context carried inside RabbitMQ message headers. An OpenTelemetry Collector in the cluster sends traces, metrics and logs to Grafana Cloud's free tier. SLO dashboards and alerts cover read latency, freshness, error rate and dead-letter queue depth.
+
+**Alternatives considered.** The self-hosted Grafana stack (full control, but too heavy for this cluster).
+
+**Consequences.** End-to-end traces across the queue, at no cost. Because it's OpenTelemetry, moving to a self-hosted backend later only changes the Collector's config.
