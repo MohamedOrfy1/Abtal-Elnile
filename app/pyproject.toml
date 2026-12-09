@@ -1,0 +1,227 @@
+[project]
+name = "abtal"
+version = "0.1.0"
+description = "Abtal El Nile: a bilingual platform for Egyptian athletes' profiles, results, rankings and records."
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abtal"]
+
+# ---------------------------------------------------------------- uv
+# app/ is the workspace root; each plug-in under plugins/ is a member package
+# with its own pyproject.toml and entry point (ADR-001).
+[tool.uv]
+required-version = ">=0.9"
+
+[tool.uv.workspace]
+members = ["plugins/*"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "SIM",      # simplify
+    "RUF",      # ruff-specific
+    "ANN",      # annotations
+    "ASYNC",    # async pitfalls
+    "S",        # bandit
+    "DTZ",      # naive datetimes (timestamps are UTC)
+    "PT",       # pytest style
+    "TID",      # tidy imports
+    "PL",       # pylint
+    "C4",       # comprehensions
+    "RET",      # return statements
+    "PTH",      # pathlib
+    "T20",      # no print
+    "ERA",      # commented-out code
+]
+ignore = [
+    "PLR0913",  # too many arguments: constructors and services legitimately take many deps
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ANN"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+known-first-party = ["abtal"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
+files = ["src", "tests"]
+mypy_path = "src"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--cov=abtal",
+    "--cov-report=term-missing:skip-covered",
+]
+markers = [
+    "unit: fast tests with no I/O",
+    "integration: real Postgres/RabbitMQ via Testcontainers",
+    "contract: plug-in contract suite, OpenAPI and event schemas",
+    "e2e: end-to-end against the compose stack",
+]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+source = ["abtal"]
+
+[tool.coverage.report]
+# Reported from day one; blocking thresholds (90% domain/plug-ins, 80% overall) start in week 3.
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
+
+# ---------------------------------------------------------------- import-linter
+# Never weaken these contracts to make code pass (CLAUDE.md).
+# Cross-module layering (which module sits above which) is added in build step 7.
+[tool.importlinter]
+root_package = "abtal"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Module layers: api -> service -> repository -> domain"
+type = "layers"
+containers = [
+    "abtal.modules.athletes",
+    "abtal.modules.competitions",
+    "abtal.modules.curation",
+    "abtal.modules.rankings",
+    "abtal.modules.search",
+    "abtal.modules.public_api",
+]
+layers = ["api", "service", "repository", "domain"]
+
+[[tool.importlinter.contracts]]
+name = "Domain code is framework-free"
+type = "forbidden"
+source_modules = [
+    "abtal.modules.athletes.domain",
+    "abtal.modules.competitions.domain",
+    "abtal.modules.curation.domain",
+    "abtal.modules.rankings.domain",
+    "abtal.modules.search.domain",
+    "abtal.modules.public_api.domain",
+]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "alembic"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Platform and sports kernel do not depend on modules"
+type = "forbidden"
+source_modules = ["abtal.platform", "abtal.sports"]
+forbidden_modules = ["abtal.modules"]
+
+[[tool.importlinter.contracts]]
+name = "athletes does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.athletes"]
+forbidden_modules = [
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
+
+[[tool.importlinter.contracts]]
+name = "competitions does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.competitions"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
+
+[[tool.importlinter.contracts]]
+name = "curation does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.curation"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
+
+[[tool.importlinter.contracts]]
+name = "rankings does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.rankings"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
+
+[[tool.importlinter.contracts]]
+name = "search does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.search"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
+
+[[tool.importlinter.contracts]]
+name = "public_api does not reach into other modules' internals"
+type = "forbidden"
+source_modules = ["abtal.modules.public_api"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+]
