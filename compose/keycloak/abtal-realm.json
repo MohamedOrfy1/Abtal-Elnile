@@ -1,0 +1,116 @@
+{
+  "realm": "abtal",
+  "displayName": "Abtal El Nile",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["ar", "en"],
+  "defaultLocale": "ar",
+  "roles": {
+    "realm": [
+      {
+        "name": "curator",
+        "description": "Enters and imports results, resolves duplicate athletes, reviews the staging queue."
+      },
+      {
+        "name": "editor",
+        "description": "Verifies, publishes, corrects, retracts and merges. Includes everything a curator can do.",
+        "composite": true,
+        "composites": { "realm": ["curator"] }
+      }
+    ]
+  },
+  "scopeMappings": [
+    { "client": "abtal-web", "roles": ["curator", "editor"] },
+    { "client": "abtal-dev", "roles": ["curator", "editor"] }
+  ],
+  "clients": [
+    {
+      "clientId": "abtal-web",
+      "name": "Abtal El Nile curator console",
+      "description": "The app's server-side sign-in: authorization code flow with PKCE (ADR-010).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "abtal-web-local-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8000/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience: abtal-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "abtal-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "abtal-dev",
+      "name": "Local scripts and end-to-end tests",
+      "description": "Local only. Password grant so scripts and tests can get curation API tokens without a browser.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "protocolMappers": [
+        {
+          "name": "audience: abtal-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "abtal-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "curator",
+      "enabled": true,
+      "email": "curator@abtal.test",
+      "emailVerified": true,
+      "firstName": "Local",
+      "lastName": "Curator",
+      "credentials": [{ "type": "password", "value": "curator", "temporary": false }],
+      "realmRoles": ["default-roles-abtal", "curator"]
+    },
+    {
+      "username": "editor",
+      "enabled": true,
+      "email": "editor@abtal.test",
+      "emailVerified": true,
+      "firstName": "Local",
+      "lastName": "Editor",
+      "credentials": [{ "type": "password", "value": "editor", "temporary": false }],
+      "realmRoles": ["default-roles-abtal", "editor"]
+    }
+  ]
+}
