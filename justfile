@@ -63,8 +63,8 @@ ps:
 logs *services:
     docker compose logs --follow {{services}}
 
-# Start the local stack, then the API with reload on http://localhost:8000 (Ctrl+C stops the API)
-dev: up
+# Start the local stack, migrate, then the API with reload on :8000 (Ctrl+C stops the API)
+dev: up migrate
     @echo "Local stack is up (credentials are local-only):"
     @echo "  Postgres     postgresql://abtal:abtal@localhost:${ABTAL_POSTGRES_PORT:-5432}/abtal"
     @echo "  RabbitMQ     amqp://abtal:abtal@localhost:${ABTAL_RABBITMQ_PORT:-5672}/abtal  (UI http://localhost:${ABTAL_RABBITMQ_UI_PORT:-15672})"
@@ -74,24 +74,40 @@ dev: up
     @echo "  API          http://localhost:${ABTAL_HTTP_PORT:-8000}  (docs at /docs)"
     uv run --directory {{app}} abtal api --reload
 
+# Upgrade the local database to the latest migration
+migrate:
+    uv run --directory {{app}} abtal migrate
+
+# Autogenerate the next migration from the table definitions: just migration "add athletes"
+migration message: migrate
+    #!/usr/bin/env bash
+    set -euo pipefail
+    count=$(find {{app}}/src/abtal/migrations/versions -name 'm[0-9]*.py' | wc -l)
+    rev=$(printf '%04d' $((count + 1)))
+    uv run --directory {{app}} alembic revision --autogenerate --rev-id "$rev" -m "{{message}}"
+
 # Regenerate contracts/openapi.yaml from the routes (CI fails if the committed file is stale)
 contracts:
     uv run --directory {{app}} python tools/export_openapi.py
 
-# Build the container image (one image for api, worker and adapter)
+# Build the container image (one image for every run mode)
 image tag="abtal:dev":
     docker build --tag {{tag}} {{app}}
 
-# Build the image and check each run mode starts and behaves (also run in CI)
-image-check tag="abtal:dev": (image tag)
+# Build the image and check every run mode against the local stack (also run in CI)
+image-check tag="abtal:dev": (image tag) up
     #!/usr/bin/env bash
     set -euo pipefail
+    # The containers join the stack's network and reach its services by name.
+    stack=(--network abtal
+        --env ABTAL_DATABASE_URL=postgresql+asyncpg://abtal:abtal@postgres:5432/abtal
+        --env ABTAL_RABBITMQ_URL=amqp://abtal:abtal@rabbitmq:5672/abtal)
     containers=()
     trap 'docker rm --force "${containers[@]}" >/dev/null 2>&1 || true' EXIT
     probe() {  # probe <mode>: start it, wait for liveness, check readiness and JSON logs
         local name="abtal-check-$1-$$"
         containers+=("$name")
-        docker run --detach --name "$name" --publish 127.0.0.1::8000 {{tag}} "$1" >/dev/null
+        docker run --detach --name "$name" "${stack[@]}" --publish 127.0.0.1::8000 {{tag}} "$1" >/dev/null
         local port; port=$(docker port "$name" 8000/tcp | sed -n '1s/.*://p')
         for _ in $(seq 30); do
             curl --fail --silent "http://127.0.0.1:$port/health/live" >/dev/null && break
@@ -103,8 +119,10 @@ image-check tag="abtal:dev": (image tag)
         echo "$1 logs are JSON"
     }
     test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
+    docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
     probe api
     probe worker
+    probe relay
     status=0; docker run --rm {{tag}} adapter no-such-source >/dev/null 2>&1 || status=$?
     test "$status" -eq 2 && echo "adapter with an unknown source exits 2"
 
