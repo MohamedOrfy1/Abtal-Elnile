@@ -22,7 +22,7 @@ abtal-elnile/
 │   │   ├── web/               # Jinja2 templates, HTMX routes, static files
 │   │   ├── workers/           # outbox relay, event consumers
 │   │   ├── adapter_runner/    # runs a source plug-in politely
-│   │   └── main.py            # one image, three entry points: api | worker | adapter
+│   │   └── main.py            # one image, five run modes: api | worker | relay | adapter | migrate
 │   ├── plugins/
 │   │   ├── sport_squash/  sport_swimming/  sport_weightlifting/  sport_pentathlon/
 │   │   └── source_squashinfo/  source_world_aquatics/  source_iwf/  source_uipm/
@@ -169,7 +169,7 @@ The design documents are done ahead of plan, so implementation starts now. The f
 1. **Repo skeleton:** uv workspace, `pyproject.toml` with ruff, mypy (strict), pytest and import-linter; pre-commit hooks; `justfile`; CI running lint and an empty test suite.
 2. **Local stack:** `compose.yaml` with Postgres, RabbitMQ, Redis, Meilisearch and Keycloak; `just dev` starts everything.
 3. **App skeleton:** settings, structured logging, OpenTelemetry, `/health` endpoints, the three entry points (api, worker, adapter), Dockerfile.
-4. **Platform core:** async SQLAlchemy, unit of work, outbox and inbox tables, relay, a consumer base class; Alembic baseline migration; integration tests with Testcontainers.
+4. **Platform core:** async SQLAlchemy, unit of work, outbox and inbox tables, relay, a consumer base class; Alembic baseline migration; the `relay` and `migrate` run modes; integration tests with Testcontainers.
 5. **Sports kernel:** plug-in protocols, registry with entry-point discovery and startup checks, the shared plug-in contract suite.
 6. **First two plug-ins:** squash and swimming, with schemas and fixtures, to shape the contract before it is frozen.
 7. **Athletes and competitions modules:** tables, repositories, services, migrations.
