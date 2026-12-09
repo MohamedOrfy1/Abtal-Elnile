@@ -48,6 +48,40 @@ jobs:
       - run: just sync
       - run: just test
 
+  contracts:
+    name: Contracts (OpenAPI up to date)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: app/uv.lock
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      - run: just sync
+      - run: just contracts
+      - name: Fail if the committed contracts are stale
+        run: |
+          if [ -n "$(git status --porcelain -- contracts/)" ]; then
+            git status --short -- contracts/ && git diff -- contracts/
+            echo "::error::contracts/ is stale; run 'just contracts' and commit the result"
+            exit 1
+          fi
+
+  image:
+    name: Container image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      - run: just image-check abtal:ci
+
   e2e:
     name: End-to-end (compose stack)
     runs-on: ubuntu-24.04
