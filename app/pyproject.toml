@@ -4,13 +4,19 @@ version = "0.1.0"
 description = "Abtal El Nile: a bilingual platform for Egyptian athletes' profiles, results, rankings and records."
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
     "fastapi>=0.166.0",
+    "faststream[rabbit]>=0.7.9",
     "opentelemetry-api>=1.46.1",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
+    "uuid6>=2025.0.1",
     "uvicorn[standard]>=0.56.0",
 ]
 
@@ -27,6 +33,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pyyaml>=6.0.4",
     "ruff>=0.17.6",
+    "testcontainers[postgres,rabbitmq]>=4.15.0",
     "types-pyyaml>=6.0.12.20261206",
 ]
 
@@ -80,7 +87,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S104", "PLR2004", "ANN"]
+"tests/**" = ["S101", "S104", "S105", "S106", "PLR2004", "ANN"]
 "tools/**" = ["T20"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -112,6 +119,8 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
+# app/ on sys.path, so tests can import shared helpers (tests.integration.helpers).
+pythonpath = ["."]
 addopts = [
     "-ra",
     "--strict-markers",
@@ -127,6 +136,11 @@ markers = [
     "e2e: end-to-end against the compose stack",
 ]
 xfail_strict = true
+filterwarnings = [
+    # Raised inside Testcontainers and pika, not by our code.
+    "ignore::DeprecationWarning:testcontainers.*",
+    "ignore::DeprecationWarning:pika.*",
+]
 
 [tool.coverage.run]
 branch = true
@@ -145,11 +159,11 @@ root_package = "abtal"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Top level: main -> app | workers | adapter_runner -> modules -> sports -> platform"
+name = "Top level: main -> app | workers | adapter_runner | migrations -> modules -> sports -> platform"
 type = "layers"
 layers = [
     "abtal.main",
-    "abtal.app | abtal.workers | abtal.adapter_runner",
+    "abtal.app | abtal.workers | abtal.adapter_runner | abtal.migrations",
     "abtal.modules",
     "abtal.sports",
     "abtal.platform",
