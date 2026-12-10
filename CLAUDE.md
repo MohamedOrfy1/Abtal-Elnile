@@ -7,7 +7,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 ## Scope (v1)
 - Sports: squash, swimming, weightlifting, modern pentathlon.
 - Users: fans and media (read-only, no accounts); curators and editors (internal, sign in via Keycloak).
-- Data comes from public sources via source adapters (SquashInfo, World Aquatics, IWF, UIPM) or CSV import, always through curator review. Nothing is published without an editor.
+- Data comes from public sources via source adapters or CSV import, always through curator review. Nothing is published without an editor. The first source is Wikipedia's PSA season pages for squash; SquashInfo, World Aquatics and PSA were dropped because their terms forbid automated access (PRD, "Sources checked").
 
 ## Architecture (accepted ADRs, do not change without a new ADR)
 - Modular monolith with a microkernel core (ADR-001). Sports and sources are plug-ins in `app/plugins/`, discovered via Python entry points, validated at startup.

@@ -192,13 +192,27 @@ I don't know&#32;
 
 | Sport | Primary source | Access | What it gives us |
 | --- | --- | --- | --- |
-| Squash | [SquashInfo](https://rdrr.io/cran/squashinformr/f/README.md) for results, PSA World Tour for official rankings | HTML scraping | Players, PSA rankings, tournament matches and game scores. The open-source squashinformr package already scrapes SquashInfo, which proves the pages are parseable |
-| Swimming | [World Aquatics athlete pages](https://www.worldaquatics.com/athletes/1304120/wd) | HTML scraping | Per athlete: event, time, pool length, competition and date, with national records flagged NR. Includes Egypt National Championships results |
-| Weightlifting | [IWF results by events](https://iwf.sport/results/results-by-events/) | HTML scraping | Events, athletes and results, searchable by year, event and athlete. Pre-2018 bodyweight categories sit on separate pages; the [IWF\_data](https://github.com/cluffa/IWF_data) project shows a working scraper |
-| Modern pentathlon | [UIPM World Pentathlon](https://www.uipmworld.org/world-ranking/modern-pentathlon/) | HTML scraping; the past-events list also downloads as Excel | World rankings per age group and gender, with name, date of birth, nation and UIPM licence number, plus a past-events archive back to the 1990s that includes World Cups held in Cairo |
+| Squash | Wikipedia's PSA season pages, such as [2025–26 PSA Squash Tour](https://en.wikipedia.org/wiki/2025%E2%80%9326_PSA_Squash_Tour) | HTML of `/wiki/` article pages (CC BY-SA 4.0) | Every PSA tour event, men's and women's: champion, runner-up, semi-finalists and quarter-finalists, with each player's nation and the event's tier. One page per season, from 2022–23 |
+| Swimming | Wikipedia's [List of Egyptian records in swimming](https://en.wikipedia.org/wiki/List_of_Egyptian_records_in_swimming) (planned) | HTML of the article page (CC BY-SA 4.0) | Egyptian records, long and short course: event, time, round, swimmer, date, meet and location, each citing the original results |
+| Weightlifting | [IWF results by events](https://iwf.sport/results/results-by-events/) (terms to check at build step 15) | HTML scraping | Events, athletes and results, searchable by year, event and athlete. Pre-2018 bodyweight categories sit on separate pages; the [IWF\_data](https://github.com/cluffa/IWF_data) project shows a working scraper |
+| Modern pentathlon | [UIPM World Pentathlon](https://www.uipmworld.org/world-ranking/modern-pentathlon/) (terms to check at build step 15) | HTML scraping; the past-events list also downloads as Excel | World rankings per age group and gender, with name, date of birth, nation and UIPM licence number, plus a past-events archive back to the 1990s that includes World Cups held in Cairo |
+
+**Sources checked (December 10, 2026)**
+
+Before writing an adapter we read the source's robots.txt and terms of use, and drop any source that forbids automated access. robots.txt allowing a crawler is not enough: the terms decide.
+
+| Source | robots.txt | Terms of use | Decision |
+| --- | --- | --- | --- |
+| SquashInfo | Allows all crawlers | Content may not be "copied, reproduced, distributed, republished, downloaded, scraped" without written consent, nor anything derived from it passed to third parties | Dropped |
+| World Aquatics | Allows all crawlers | Prohibits "using any data mining, robots or similar data gathering or extraction methods"; personal use only | Dropped |
+| PSA Squash Tour | Allows most pages; blocks player profiles | One copy for personal, non-commercial use; nothing distributed or shown on another site | Dropped |
+| SwimRankings | Allows all crawlers, but pages sit behind a Cloudflare bot check | Not readable without a browser | Dropped |
+| IWF | Behind a Cloudflare bot check, even robots.txt | Not readable without a browser | Check again at build step 15 |
+| UIPM | Allows crawling, one request per 10 seconds | Not read yet | Check at build step 15 |
+| Wikipedia | Allows `/wiki/` article pages; forbids `/w/` and `/api/` | Content under CC BY-SA 4.0. Automated use is allowed when it isn't abusive and sends a User-Agent with contact details | Used: the adapter fetches article pages only, and links every result to the exact revision it came from |
 
 **Still open**
 
-- [ ] Read each source's terms of use and robots.txt before writing its adapter. Drop any source that forbids automated access.
+- [x] Read each source's terms of use and robots.txt before writing its adapter. Drop any source that forbids automated access. Done for squash and swimming (the table above); weightlifting and pentathlon at build step 15.
 - [ ] Answered: UIPM result pages show points and raw performance per discipline, so the pentathlon schema keeps every discipline.
 - [ ] Where do Arabic–English name variants come from: a curated list, transliteration rules, or both?
