@@ -320,6 +320,76 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - keycloak: []
+  /curation/v1/results/{result_id}/corrections:
+    post:
+      tags:
+      - curation
+      summary: Publish a corrected result superseding this one (editors)
+      operationId: correct_result_curation_v1_results__result_id__corrections_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Result Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectionIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/results/{result_id}/retraction:
+    post:
+      tags:
+      - curation
+      summary: Retract a published result (editors)
+      operationId: retract_result_curation_v1_results__result_id__retraction_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Result Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetractionIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AthleteInOut:
@@ -499,6 +569,38 @@ components:
       required:
       - status
       title: CheckResult
+    CorrectionIn:
+      properties:
+        rank:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Rank
+          description: null for a result without a placing (DSQ)
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        source_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Url
+          description: New evidence; leave out to keep the old result's source
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - rank
+      - payload
+      - reason
+      title: CorrectionIn
+      description: 'The corrected result in full: send the rank and payload even if only one changes.'
     HTTPValidationError:
       properties:
         detail:
@@ -602,6 +704,30 @@ components:
       required:
       - gender
       title: NewAthleteIn
+    PerformanceOut:
+      properties:
+        value:
+          type: number
+          title: Value
+        unit:
+          type: string
+          title: Unit
+          examples:
+          - ms
+          - placement
+          - points
+        direction:
+          type: string
+          enum:
+          - higher_is_better
+          - lower_is_better
+          title: Direction
+      type: object
+      required:
+      - value
+      - unit
+      - direction
+      title: PerformanceOut
     PublicationIn:
       properties:
         staged_result_ids:
@@ -716,6 +842,94 @@ components:
       required:
       - reason
       title: RejectIn
+    ResultOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_id:
+          type: string
+          format: uuid
+          title: Event Id
+        athlete_id:
+          type: string
+          format: uuid
+          title: Athlete Id
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        schema_version:
+          type: integer
+          title: Schema Version
+        performance:
+          anyOf:
+          - $ref: '#/components/schemas/PerformanceOut'
+          - type: 'null'
+        status:
+          type: string
+          enum:
+          - published
+          - superseded
+          - retracted
+          title: Status
+        supersedes_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Supersedes Id
+          description: The result this one corrects
+        source_document_id:
+          type: string
+          format: uuid
+          title: Source Document Id
+        published_by:
+          type: string
+          title: Published By
+        published_at:
+          type: string
+          format: date-time
+          title: Published At
+        retraction_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Retraction Reason
+      type: object
+      required:
+      - id
+      - event_id
+      - athlete_id
+      - rank
+      - payload
+      - schema_version
+      - performance
+      - status
+      - supersedes_id
+      - source_document_id
+      - published_by
+      - published_at
+      - retraction_reason
+      title: ResultOut
+    RetractionIn:
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: RetractionIn
     ReviewStatus:
       type: string
       enum:
