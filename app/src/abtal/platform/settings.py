@@ -5,6 +5,7 @@ name, so the Collector's usual configuration works unchanged.
 """
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr
@@ -73,6 +74,10 @@ class Settings(BaseSettings):
 
     # Largest CSV a curator may upload (10,000 rows fit in about 2 MB).
     csv_max_bytes: int = Field(default=5_000_000, ge=1)
+
+    # Where raw pages from source adapters are kept as provenance (ADR-007). A folder for now;
+    # production moves them to Cloudflare R2 (build step 16).
+    document_store_dir: Path = Path("var/documents")
 
     @property
     def jwks_url(self) -> str:
