@@ -55,7 +55,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 
 ## Testing
 - Unit tests for domain and plug-ins; integration tests with real Postgres and RabbitMQ (Testcontainers), never mocks for the database.
-- Every plug-in must pass the shared contract suite in `tests/contract/plugins/`.
+- Every plug-in must pass the shared contract suite in `tests/contract/plugins/` and ship its fixtures through an `abtal.contract_fixtures` entry point (`abtal.sports.testkit`).
 - Coverage targets: 90% domain and plug-ins, 80% overall.
 - Write or update tests in the same change as the code. Run `just lint` and `just test` before saying a task is done.
 
