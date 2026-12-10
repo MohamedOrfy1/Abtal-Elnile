@@ -1,1 +1,523 @@
-"""curation service layer."""
+"""The curation module's public interface: import a CSV, match athletes, verify, reject, publish.
+
+Permissions are checked here, so HTTP, scripts and tests all meet the same rules: curators import
+and match; editors also verify, reject and publish; nobody verifies their own entry. Every action
+is written to the audit log in the same transaction as the change it records (FR-16), and every
+state change other modules care about records its event there too.
+"""
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import date
+from typing import Any
+from uuid import UUID
+
+import structlog
+
+from abtal.modules.athletes import service as athletes
+from abtal.modules.competitions import service as competitions
+from abtal.modules.curation import repository as repo
+from abtal.modules.curation.domain import (
+    CSV_SOURCE_KEY,
+    POSSIBLE_MATCH,
+    AthleteFields,
+    Batch,
+    BatchKind,
+    BatchNotFoundError,
+    BatchStatus,
+    Candidate,
+    CurationError,
+    InvalidInputError,
+    MatchStatus,
+    NotAllowedError,
+    NotReadyError,
+    PublishOutcome,
+    ReviewStatus,
+    StagedFilter,
+    StagedResult,
+    StagedResultNotFoundError,
+    check_can_match,
+    check_can_publish,
+    check_can_reject,
+    check_can_verify,
+    compare_birth_dates,
+    draft_rows,
+    external_key,
+    match_score,
+    read_csv,
+    split_external_id,
+)
+from abtal.platform.auth import Principal, Role
+from abtal.platform.db import Database
+from abtal.platform.events import Actor, new_event
+from abtal.platform.ids import new_id
+from abtal.platform.unit_of_work import UnitOfWork, unit_of_work
+from abtal.sports.contracts import SportPlugin
+from abtal.sports.registry import PluginRegistry, UnknownPluginError
+
+BATCH_UPLOADED = "ingestion.batch_uploaded.v1"
+BATCH_COMPLETED = "ingestion.batch_completed.v1"
+STAGER = Actor.system("csv_import")
+MAX_PUBLICATION = 100  # staged results per publication request
+
+# What can stop one staged result from publishing without stopping the others.
+PUBLISH_ERRORS = (
+    CurationError,
+    competitions.CompetitionsError,
+    athletes.AthletesError,
+    UnknownPluginError,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+# ---------------------------------------------------------------- CSV import
+
+
+async def receive_csv(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    *,
+    sport_key: str,
+    filename: str | None,
+    content: bytes,
+    principal: Principal,
+    max_bytes: int,
+) -> Batch:
+    """Store an uploaded CSV and ask the worker to stage it (``ingestion.batch_uploaded.v1``).
+
+    A file the worker could never read (too big, not UTF-8, required columns missing) is refused
+    now, so the curator hears at once; problems in single rows show up in the batch report.
+    """
+    actor = _require(principal, Role.CURATOR)
+    if sport_key not in plugins.sports:
+        raise InvalidInputError(
+            "sport", f"no sport {sport_key!r}; installed: {sorted(plugins.sports)}"
+        )
+    if len(content) > max_bytes:
+        raise InvalidInputError("file", f"is larger than {max_bytes:,} bytes")
+    read_csv(content)
+    batch = Batch(
+        id=new_id(),
+        kind=BatchKind.CSV,
+        source_key=CSV_SOURCE_KEY,
+        sport_key=sport_key,
+        filename=filename,
+        started_by=principal.subject,
+        status=BatchStatus.RECEIVED,
+    )
+    content_hash = hashlib.sha256(content).hexdigest()
+    await repo.insert_batch(uow.session, batch, content=content, content_hash=content_hash)
+    payload = {"batch_id": str(batch.id), "source_key": batch.source_key, "sport_key": sport_key}
+    await uow.record_event(new_event(BATCH_UPLOADED, payload, actor), aggregate_id=batch.id)
+    await _audit(
+        uow,
+        actor=actor,
+        action="ingestion_batch.created",
+        entity_type="ingestion_batch",
+        entity_id=batch.id,
+        before=None,
+        after={"sport_key": sport_key, "filename": filename, "content_hash": content_hash},
+    )
+    return batch
+
+
+async def stage_batch(uow: UnitOfWork, plugins: PluginRegistry, batch_id: UUID) -> Batch:
+    """Stage every row of an uploaded batch, with match suggestions (the worker runs this).
+
+    Safe to run again: a batch that isn't waiting is left as it is, and a row staged before (same
+    source_ref) counts as a duplicate. Records ``ingestion.batch_completed.v1``.
+    """
+    batch = await repo.get_batch(uow.session, batch_id, for_update=True)
+    if batch is None:
+        raise BatchNotFoundError(f"no batch {batch_id}")
+    if batch.status is not BatchStatus.RECEIVED:
+        return batch
+    try:
+        sport = plugins.sport(batch.sport_key)
+        _, rows = read_csv(await repo.batch_content(uow.session, batch_id) or b"")
+    except (UnknownPluginError, InvalidInputError) as exc:
+        finished = replace(batch, status=BatchStatus.FAILED, error=str(exc))
+    else:
+        finished = await _stage_rows(uow, batch, sport, rows)
+    await repo.finish_batch(uow.session, finished)
+    payload = {
+        "batch_id": str(batch.id),
+        "source_key": batch.source_key,
+        "staged": finished.staged_count,
+        "failed": finished.invalid_count,
+    }
+    await uow.record_event(new_event(BATCH_COMPLETED, payload, STAGER), aggregate_id=batch.id)
+    logger.info(
+        "curation.batch_staged",
+        batch_id=str(batch.id),
+        status=finished.status.value,
+        rows=finished.row_count,
+        staged=finished.staged_count,
+        invalid=finished.invalid_count,
+        duplicates=finished.duplicate_count,
+    )
+    return finished
+
+
+async def _stage_rows(
+    uow: UnitOfWork, batch: Batch, sport: SportPlugin, rows: Sequence[dict[str, str]]
+) -> Batch:
+    drafts, skipped = draft_rows(rows, sport)
+    matcher = _Matcher(uow)
+    staged = invalid = duplicates = 0
+    for draft in drafts:
+        match_status, athlete_id, candidates = await matcher.match(draft.athlete)
+        item = StagedResult(
+            id=new_id(),
+            batch_id=batch.id,
+            external_key=external_key(batch.sport_key, draft.source_ref),
+            row_number=draft.row_number,
+            sport_key=batch.sport_key,
+            source_url=draft.source_url,
+            competition_name_en=draft.competition_name_en,
+            competition_name_ar=draft.competition_name_ar,
+            competition_level=draft.competition_level,
+            event_date=draft.event_date,
+            discipline_key=draft.discipline_key,
+            category_key=draft.category_key,
+            round=draft.round,
+            athlete=draft.athlete,
+            rank=draft.rank,
+            payload=draft.payload,
+            schema_version=draft.schema_version,
+            validation_errors=draft.issues,
+            match_status=match_status,
+            athlete_id=athlete_id,
+            review_status=ReviewStatus.PENDING,
+            entered_by=batch.started_by,  # the uploader: they can't verify these rows
+            verified_by=None,
+            rejection_reason=None,
+            result_id=None,
+            candidates=candidates,
+        )
+        if await repo.stage(uow.session, item):
+            staged += 1
+            invalid += bool(draft.issues)
+        else:
+            duplicates += 1
+    return replace(
+        batch,
+        status=BatchStatus.STAGED,
+        row_count=len(rows),
+        staged_count=staged,
+        invalid_count=invalid + len(skipped),
+        duplicate_count=duplicates,
+        skipped=tuple(skipped),
+    )
+
+
+type MatchOutcome = tuple[MatchStatus, UUID | None, tuple[Candidate, ...]]
+
+
+class _Matcher:
+    """Match suggestions, remembered per batch: a results sheet names the same athlete often."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self._uow = uow
+        self._seen: dict[AthleteFields, MatchOutcome] = {}
+
+    async def match(self, athlete: AthleteFields) -> MatchOutcome:
+        if athlete not in self._seen:
+            self._seen[athlete] = await suggest_athletes(self._uow, athlete)
+        return self._seen[athlete]
+
+
+async def suggest_athletes(uow: UnitOfWork, athlete: AthleteFields) -> MatchOutcome:
+    """Who this athlete might be (domain model: "Athlete matching").
+
+    A source ID already linked to an athlete confirms the match. Otherwise every athlete whose
+    names look alike (in Arabic or English) is scored with the date of birth; those scoring at least
+    0.6 are suggested, best first. Names alone never confirm.
+    """
+    if athlete.external_id:
+        source, ident = split_external_id(athlete.external_id)
+        owner = await athletes.athlete_by_external_id(uow, source, ident)
+        if owner is not None:
+            linked = Candidate(owner, 1.0, (f"linked to {athlete.external_id}",))
+            return MatchStatus.CONFIRMED, owner, (linked,)
+
+    similarity: dict[UUID, tuple[float, str]] = {}
+    for name in athlete.names():
+        for found in await athletes.similar_athletes(uow, name):
+            if found.score > similarity.get(found.athlete_id, (0.0, ""))[0]:
+                similarity[found.athlete_id] = (found.score, name)
+
+    candidates = []
+    for athlete_id, (name_similarity, name) in similarity.items():
+        known = await athletes.get_athlete(uow, athlete_id)
+        if known.status is athletes.AthleteStatus.MERGED:
+            continue
+        birth = compare_birth_dates(athlete.birth_date, known.birth_date)
+        score = match_score(name_similarity, birth)
+        if score >= POSSIBLE_MATCH:
+            reasons = (f"name {name_similarity:.2f} like {name!r}", f"birth date {birth.value}")
+            candidates.append(Candidate(athlete_id, score, reasons))
+    candidates.sort(key=lambda c: (-c.score, str(c.athlete_id)))
+    status = MatchStatus.SUGGESTED if candidates else MatchStatus.UNMATCHED
+    return status, None, tuple(candidates)
+
+
+# ---------------------------------------------------------------- reviewing
+
+
+async def confirm_athlete(
+    uow: UnitOfWork, staged_id: UUID, athlete_id: UUID, principal: Principal
+) -> StagedResult:
+    """The staged result is this existing athlete's."""
+    actor = _require(principal, Role.CURATOR)
+    staged = await _locked(uow, staged_id)
+    check_can_match(staged)
+    athlete = await athletes.get_athlete(uow, athlete_id)
+    if athlete.status is athletes.AthleteStatus.MERGED:
+        raise athletes.AthleteMergedError(
+            f"athlete {athlete_id} was merged into {athlete.merged_into_id}"
+        )
+    matched = replace(staged, match_status=MatchStatus.CONFIRMED, athlete_id=athlete.id)
+    await _remember_source_identity(uow, matched, actor)
+    return await _save(uow, staged, matched, "staged_result.matched", actor)
+
+
+async def create_athlete_for(
+    uow: UnitOfWork, staged_id: UUID, new: athletes.NewAthlete, principal: Principal
+) -> StagedResult:
+    """The staged result is a new athlete's: register them and match the row to them."""
+    actor = _require(principal, Role.CURATOR)
+    staged = await _locked(uow, staged_id)
+    check_can_match(staged)
+    created = await athletes.register_athlete(uow, new, actor)
+    matched = replace(staged, match_status=MatchStatus.NEW, athlete_id=created.id)
+    await _remember_source_identity(uow, matched, actor)
+    return await _save(uow, staged, matched, "staged_result.matched", actor)
+
+
+async def verify(uow: UnitOfWork, staged_id: UUID, principal: Principal) -> StagedResult:
+    """A second person checked the row against its source: it may be published."""
+    actor = _require(principal, Role.EDITOR)
+    staged = await _locked(uow, staged_id)
+    check_can_verify(staged, principal.subject)
+    verified = replace(staged, review_status=ReviewStatus.VERIFIED, verified_by=principal.subject)
+    return await _save(uow, staged, verified, "staged_result.verified", actor)
+
+
+async def reject(
+    uow: UnitOfWork, staged_id: UUID, reason: str, principal: Principal
+) -> StagedResult:
+    actor = _require(principal, Role.EDITOR)
+    reason = " ".join(reason.split())
+    if not reason:
+        raise InvalidInputError("reason", "say why the result is rejected")
+    staged = await _locked(uow, staged_id)
+    check_can_reject(staged)
+    rejected = replace(staged, review_status=ReviewStatus.REJECTED, rejection_reason=reason)
+    return await _save(uow, staged, rejected, "staged_result.rejected", actor)
+
+
+async def publish(
+    database: Database,
+    plugins: PluginRegistry,
+    staged_ids: Sequence[UUID],
+    principal: Principal,
+) -> list[PublishOutcome]:
+    """Publish verified staged results, each in its own transaction (API contracts), so one that
+    fails leaves the others published. The outcomes say which is which, in the order asked."""
+    actor = _require(principal, Role.EDITOR)
+    unique_ids = list(dict.fromkeys(staged_ids))
+    if not 1 <= len(unique_ids) <= MAX_PUBLICATION:
+        raise InvalidInputError("staged_result_ids", f"give 1 to {MAX_PUBLICATION} IDs")
+    outcomes = []
+    for staged_id in unique_ids:
+        try:
+            async with unit_of_work(database) as uow:
+                result_id = await _publish_one(uow, plugins, staged_id, actor)
+        except PUBLISH_ERRORS as exc:
+            logger.info(
+                "curation.publish_refused", staged_result_id=str(staged_id), reason=str(exc)
+            )
+            outcomes.append(PublishOutcome(staged_id, error=exc))
+        else:
+            outcomes.append(PublishOutcome(staged_id, result_id=result_id))
+    return outcomes
+
+
+async def _publish_one(
+    uow: UnitOfWork, plugins: PluginRegistry, staged_id: UUID, actor: Actor
+) -> UUID:
+    staged = await _locked(uow, staged_id)
+    check_can_publish(staged)
+    name_en, event_date, discipline, category, athlete_id, source_url = _publishable(staged)
+    competition = await competitions.find_or_create_competition(
+        uow,
+        competitions.NewCompetition(
+            sport_key=staged.sport_key,
+            name_en=name_en,
+            level=staged.competition_level,
+            start_date=event_date,
+            end_date=event_date,
+            name_ar=staged.competition_name_ar,
+        ),
+        actor,
+    )
+    event = await competitions.find_or_create_event(
+        uow,
+        competition.id,
+        competitions.NewEvent(
+            discipline, category, competitions.Round(staged.round.value), event_date
+        ),
+        actor,
+    )
+    result = await competitions.publish_result(
+        uow,
+        plugins,
+        competitions.NewResult(
+            event_id=event.id,
+            athlete_id=athlete_id,
+            rank=staged.rank,
+            payload=staged.payload,
+            schema_version=staged.schema_version,
+            source_url=source_url,
+        ),
+        actor,
+    )
+    published = replace(staged, review_status=ReviewStatus.PUBLISHED, result_id=result.id)
+    await _save(uow, staged, published, "staged_result.published", actor)
+    return result.id
+
+
+def _publishable(staged: StagedResult) -> tuple[str, date, str, str, UUID, str]:
+    """The fields a verified row is sure to have (verification refuses rows with problems)."""
+    name_en, event_date = staged.competition_name_en, staged.event_date
+    discipline, category = staged.discipline_key, staged.category_key
+    athlete_id, source_url = staged.athlete_id, staged.source_url
+    if (
+        name_en is None
+        or event_date is None
+        or discipline is None
+        or category is None
+        or athlete_id is None
+        or source_url is None
+    ):
+        raise NotReadyError(f"staged result {staged.id} is missing event or athlete details")
+    return name_en, event_date, discipline, category, athlete_id, source_url
+
+
+# ---------------------------------------------------------------- reading
+
+
+async def get_batch(uow: UnitOfWork, batch_id: UUID, principal: Principal) -> Batch:
+    _require(principal, Role.CURATOR)
+    found = await repo.get_batch(uow.session, batch_id)
+    if found is None:
+        raise BatchNotFoundError(f"no batch {batch_id}")
+    return found
+
+
+async def get_staged(uow: UnitOfWork, staged_id: UUID, principal: Principal) -> StagedResult:
+    _require(principal, Role.CURATOR)
+    found = await repo.get_staged(uow.session, staged_id)
+    if found is None:
+        raise StagedResultNotFoundError(f"no staged result {staged_id}")
+    return found
+
+
+async def list_staged(
+    uow: UnitOfWork,
+    filters: StagedFilter,
+    principal: Principal,
+    *,
+    limit: int,
+    after: UUID | None = None,
+) -> list[StagedResult]:
+    """The review queue, oldest first: up to ``limit`` rows after the ``after`` cursor."""
+    _require(principal, Role.CURATOR)
+    return await repo.list_staged(uow.session, filters, limit=limit, after=after)
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _require(principal: Principal, role: Role) -> Actor:
+    if not principal.has(role):
+        raise NotAllowedError(f"this needs the {role.value} role")
+    return principal.acting_as(role)
+
+
+async def _locked(uow: UnitOfWork, staged_id: UUID) -> StagedResult:
+    """The staged result, locked until the transaction ends: two reviewers can't both act on
+    the same row at once."""
+    found = await repo.get_staged(uow.session, staged_id, for_update=True)
+    if found is None:
+        raise StagedResultNotFoundError(f"no staged result {staged_id}")
+    return found
+
+
+async def _remember_source_identity(uow: UnitOfWork, staged: StagedResult, actor: Actor) -> None:
+    """Keep the source's spelling as an alias and link its ID, so the next import of this
+    athlete matches straight away."""
+    if staged.athlete_id is None:
+        return
+    for name, lang in (
+        (staged.athlete.name_en, athletes.NameLang.EN),
+        (staged.athlete.name_ar, athletes.NameLang.AR),
+    ):
+        if name:
+            await athletes.add_alias(
+                uow, staged.athlete_id, name, lang=lang, kind=athletes.AliasKind.SOURCE, actor=actor
+            )
+    if staged.athlete.external_id:
+        source, ident = split_external_id(staged.athlete.external_id)
+        await athletes.link_external_id(uow, staged.athlete_id, source, ident)
+
+
+async def _save(
+    uow: UnitOfWork, before: StagedResult, after: StagedResult, action: str, actor: Actor
+) -> StagedResult:
+    await repo.save_review(uow.session, after)
+    await _audit(
+        uow,
+        actor=actor,
+        action=action,
+        entity_type="staged_result",
+        entity_id=after.id,
+        before=_review_fields(before),
+        after=_review_fields(after),
+    )
+    return after
+
+
+def _review_fields(staged: StagedResult) -> dict[str, Any]:
+    return {
+        "review_status": staged.review_status.value,
+        "match_status": staged.match_status.value,
+        "athlete_id": str(staged.athlete_id) if staged.athlete_id else None,
+        "verified_by": staged.verified_by,
+        "rejection_reason": staged.rejection_reason,
+        "result_id": str(staged.result_id) if staged.result_id else None,
+    }
+
+
+async def _audit(
+    uow: UnitOfWork,
+    *,
+    actor: Actor,
+    action: str,
+    entity_type: str,
+    entity_id: UUID,
+    before: dict[str, Any] | None,
+    after: dict[str, Any] | None,
+) -> None:
+    await repo.append_audit(
+        uow.session,
+        actor=actor.model_dump(mode="json"),
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        before=before,
+        after=after,
+    )

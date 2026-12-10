@@ -1,1 +1,470 @@
-"""curation api layer."""
+"""The curation API (``/curation/v1``, API contracts: "Curation API"), first slice: upload a CSV,
+follow its batch, review staged results, match athletes, verify, reject and publish.
+
+Routes stay thin: they authenticate the caller, open a unit of work and call the service, which
+checks roles and rules. Domain errors become RFC 9457 problems with their own ``type``.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from abtal.modules.athletes import service as athletes
+from abtal.modules.competitions import service as competitions
+from abtal.modules.curation import service as curation
+from abtal.modules.curation.domain import (
+    Batch,
+    BatchNotFoundError,
+    Candidate,
+    CurationError,
+    InvalidInputError,
+    InvalidTransitionError,
+    MatchStatus,
+    NotAllowedError,
+    NotReadyError,
+    PublishOutcome,
+    ReviewStatus,
+    SelfVerificationError,
+    StagedFilter,
+    StagedResult,
+    StagedResultNotFoundError,
+)
+from abtal.platform.db import Database
+from abtal.platform.http.auth import CurrentPrincipal
+from abtal.platform.http.problems import ProblemError
+from abtal.platform.settings import Settings
+from abtal.platform.unit_of_work import unit_of_work
+from abtal.sports.registry import PluginRegistry, UnknownPluginError
+
+router = APIRouter(prefix="/curation/v1", tags=["curation"])
+
+DEFAULT_PAGE, MAX_PAGE = 20, 100
+
+# ---------------------------------------------------------------- errors as problems
+
+_PROBLEMS: dict[type[Exception], tuple[int, str, str]] = {
+    NotAllowedError: (403, "role-required", "Your role does not allow this"),
+    SelfVerificationError: (403, "self-verification", "You cannot verify a result you entered"),
+    BatchNotFoundError: (404, "not-found", "Not found"),
+    StagedResultNotFoundError: (404, "not-found", "Not found"),
+    athletes.AthleteNotFoundError: (404, "not-found", "Not found"),
+    InvalidInputError: (422, "invalid-input", "The request can't be used as it is"),
+    athletes.InvalidAthleteError: (422, "invalid-athlete", "The athlete's details are not valid"),
+    InvalidTransitionError: (409, "invalid-transition", "Not possible in the current state"),
+    NotReadyError: (409, "not-ready", "The staged result is not ready for that"),
+    athletes.AthleteMergedError: (409, "athlete-merged", "That athlete was merged into another"),
+    athletes.ExternalIdTakenError: (409, "external-id-taken", "The source ID is someone else's"),
+    competitions.InvalidResultError: (422, "invalid-result", "The result breaks its sport's rules"),
+    competitions.InvalidCompetitionError: (
+        422,
+        "invalid-competition",
+        "The competition details are not valid",
+    ),
+    competitions.UnknownInCatalogError: (422, "unknown-in-catalog", "Not in the sport catalog"),
+    UnknownPluginError: (422, "unknown-sport", "That sport's plug-in is not installed"),
+}
+
+
+def problem_for(error: Exception) -> ProblemError:
+    for kind in type(error).__mro__:
+        if kind in _PROBLEMS:
+            status_code, slug, title = _PROBLEMS[kind]
+            return ProblemError(status_code, slug, title, str(error))
+    raise error
+
+
+@contextmanager
+def _as_problems() -> Iterator[None]:
+    try:
+        yield
+    except (CurationError, athletes.AthletesError, competitions.CompetitionsError) as exc:
+        raise problem_for(exc) from exc
+
+
+# ---------------------------------------------------------------- dependencies
+
+
+def _database(request: Request) -> Database:
+    database: Database = request.app.state.database
+    return database
+
+
+def _plugins(request: Request) -> PluginRegistry:
+    plugins: PluginRegistry = request.app.state.plugins
+    return plugins
+
+
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+Db = Annotated[Database, Depends(_database)]
+Plugins = Annotated[PluginRegistry, Depends(_plugins)]
+AppSettings = Annotated[Settings, Depends(_settings)]
+
+# ---------------------------------------------------------------- models
+
+
+class Issue(BaseModel):
+    pointer: str = Field(examples=["/payload/placement_round"])
+    message: str
+
+
+class SkippedRowOut(BaseModel):
+    row_number: int
+    issues: list[Issue]
+
+
+class BatchOut(BaseModel):
+    id: UUID
+    kind: str
+    source_key: str
+    sport: str
+    filename: str | None
+    started_by: str
+    status: Literal["received", "staged", "failed"]
+    rows: int = Field(description="Rows in the file")
+    staged: int = Field(description="Rows this batch staged, with or without problems")
+    invalid: int = Field(description="Rows with problems: staged with them, or skipped")
+    duplicates: int = Field(description="Rows an earlier upload already staged")
+    skipped: list[SkippedRowOut]
+    error: str | None
+    created_at: datetime | None
+    completed_at: datetime | None
+
+    @classmethod
+    def of(cls, batch: Batch) -> "BatchOut":
+        return cls(
+            id=batch.id,
+            kind=batch.kind.value,
+            source_key=batch.source_key,
+            sport=batch.sport_key,
+            filename=batch.filename,
+            started_by=batch.started_by,
+            status=batch.status.value,
+            rows=batch.row_count,
+            staged=batch.staged_count,
+            invalid=batch.invalid_count,
+            duplicates=batch.duplicate_count,
+            skipped=[
+                SkippedRowOut(
+                    row_number=s.row_number,
+                    issues=[Issue(pointer=i.pointer, message=i.message) for i in s.issues],
+                )
+                for s in batch.skipped
+            ],
+            error=batch.error,
+            created_at=batch.created_at,
+            completed_at=batch.completed_at,
+        )
+
+
+class AthleteInOut(BaseModel):
+    name_en: str | None
+    name_ar: str | None
+    birth_date: date | None
+    club: str | None
+    external_id: str | None
+
+
+class CandidateOut(BaseModel):
+    athlete_id: UUID
+    score: float
+    reasons: list[str]
+
+    @classmethod
+    def of(cls, candidate: Candidate) -> "CandidateOut":
+        return cls(
+            athlete_id=candidate.athlete_id,
+            score=candidate.score,
+            reasons=list(candidate.reasons),
+        )
+
+
+class StagedResultOut(BaseModel):
+    id: UUID
+    batch_id: UUID
+    external_key: str
+    row_number: int | None
+    sport: str
+    source_url: str | None
+    competition_name_en: str | None
+    competition_name_ar: str | None
+    competition_level: str
+    event_date: date | None
+    discipline: str | None
+    category: str | None
+    round: str
+    athlete_in: AthleteInOut = Field(description="The athlete as the source wrote them")
+    rank: int | None
+    payload: dict[str, Any]
+    schema_version: int
+    validation_errors: list[Issue]
+    match_status: MatchStatus
+    athlete_id: UUID | None
+    candidates: list[CandidateOut]
+    review_status: ReviewStatus
+    entered_by: str
+    verified_by: str | None
+    rejection_reason: str | None
+    result_id: UUID | None
+
+    @classmethod
+    def of(cls, staged: StagedResult) -> "StagedResultOut":
+        return cls(
+            id=staged.id,
+            batch_id=staged.batch_id,
+            external_key=staged.external_key,
+            row_number=staged.row_number,
+            sport=staged.sport_key,
+            source_url=staged.source_url,
+            competition_name_en=staged.competition_name_en,
+            competition_name_ar=staged.competition_name_ar,
+            competition_level=staged.competition_level.value,
+            event_date=staged.event_date,
+            discipline=staged.discipline_key,
+            category=staged.category_key,
+            round=staged.round.value,
+            athlete_in=AthleteInOut(
+                name_en=staged.athlete.name_en,
+                name_ar=staged.athlete.name_ar,
+                birth_date=staged.athlete.birth_date,
+                club=staged.athlete.club,
+                external_id=staged.athlete.external_id,
+            ),
+            rank=staged.rank,
+            payload=staged.payload,
+            schema_version=staged.schema_version,
+            validation_errors=[
+                Issue(pointer=i.pointer, message=i.message) for i in staged.validation_errors
+            ],
+            match_status=staged.match_status,
+            athlete_id=staged.athlete_id,
+            candidates=[CandidateOut.of(c) for c in staged.candidates],
+            review_status=staged.review_status,
+            entered_by=staged.entered_by,
+            verified_by=staged.verified_by,
+            rejection_reason=staged.rejection_reason,
+            result_id=staged.result_id,
+        )
+
+
+class StagedResultPage(BaseModel):
+    items: list[StagedResultOut]
+    next_cursor: str | None = Field(
+        description="Pass as ?cursor= for the next page; null at the end"
+    )
+
+
+class NewAthleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    given_name_ar: str | None = None
+    family_name_ar: str | None = None
+    given_name_en: str | None = None
+    family_name_en: str | None = None
+    gender: Literal["m", "f"]
+    birth_date: date | None = None
+    governorate: str | None = Field(default=None, examples=["alexandria"])
+
+    def to_domain(self) -> athletes.NewAthlete:
+        return athletes.NewAthlete(
+            athletes.AthleteNames(
+                self.given_name_ar, self.family_name_ar, self.given_name_en, self.family_name_en
+            ),
+            athletes.AthleteGender(self.gender),
+            self.birth_date,
+            self.governorate,
+        )
+
+
+class MatchIn(BaseModel):
+    """Exactly one: an existing athlete, or the details of a new one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    athlete_id: UUID | None = None
+    new_athlete: NewAthleteIn | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "MatchIn":
+        if (self.athlete_id is None) == (self.new_athlete is None):
+            raise ValueError("give either athlete_id or new_athlete")
+        return self
+
+
+class RejectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PublicationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    staged_result_ids: list[UUID] = Field(min_length=1, max_length=curation.MAX_PUBLICATION)
+
+
+class PublishProblem(BaseModel):
+    type: str
+    title: str
+    status: int
+    detail: str | None
+
+
+class PublicationItem(BaseModel):
+    staged_result_id: UUID
+    status: Literal["published", "failed"]
+    result_id: UUID | None = None
+    problem: PublishProblem | None = None
+
+    @classmethod
+    def of(cls, outcome: PublishOutcome) -> "PublicationItem":
+        if outcome.result_id is not None or outcome.error is None:
+            return cls(
+                staged_result_id=outcome.staged_result_id,
+                status="published",
+                result_id=outcome.result_id,
+            )
+        problem = problem_for(outcome.error)
+        return cls(
+            staged_result_id=outcome.staged_result_id,
+            status="failed",
+            problem=PublishProblem(
+                type=problem.type, title=problem.title, status=problem.status, detail=problem.detail
+            ),
+        )
+
+
+class PublicationOut(BaseModel):
+    published: int
+    failed: int
+    items: list[PublicationItem]
+
+
+# ---------------------------------------------------------------- routes
+
+
+@router.post(
+    "/batches",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Upload a CSV for one sport; the worker stages its rows",
+)
+async def upload_csv(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    plugins: Plugins,
+    settings: AppSettings,
+    sport: Annotated[str, Form(examples=["squash"])],
+    file: Annotated[UploadFile, File(description="UTF-8 CSV with a header row")],
+) -> BatchOut:
+    content = await file.read(settings.csv_max_bytes + 1)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            batch = await curation.receive_csv(
+                uow,
+                plugins,
+                sport_key=sport,
+                filename=file.filename,
+                content=content,
+                principal=principal,
+                max_bytes=settings.csv_max_bytes,
+            )
+    return BatchOut.of(batch)
+
+
+@router.get("/batches/{batch_id}", summary="A batch's status and row-by-row report")
+async def get_batch(principal: CurrentPrincipal, database: Db, batch_id: UUID) -> BatchOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            return BatchOut.of(await curation.get_batch(uow, batch_id, principal))
+
+
+@router.get("/staged-results", summary="The review queue, oldest first")
+async def list_staged_results(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    batch: UUID | None = None,
+    review_status: ReviewStatus | None = None,
+    match_status: MatchStatus | None = None,
+    sport: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+    cursor: UUID | None = None,
+) -> StagedResultPage:
+    filters = StagedFilter(batch, review_status, match_status, sport)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            page = await curation.list_staged(uow, filters, principal, limit=limit, after=cursor)
+    next_cursor = str(page[-1].id) if len(page) == limit else None
+    return StagedResultPage(items=[StagedResultOut.of(s) for s in page], next_cursor=next_cursor)
+
+
+@router.get("/staged-results/{staged_id}", summary="One staged result with its candidates")
+async def get_staged_result(
+    principal: CurrentPrincipal, database: Db, staged_id: UUID
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            return StagedResultOut.of(await curation.get_staged(uow, staged_id, principal))
+
+
+@router.post(
+    "/staged-results/{staged_id}/match",
+    summary="Confirm an existing athlete, or create a new one, for the staged result",
+)
+async def match_staged_result(
+    principal: CurrentPrincipal, database: Db, staged_id: UUID, body: MatchIn
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            if body.athlete_id is not None:
+                staged = await curation.confirm_athlete(uow, staged_id, body.athlete_id, principal)
+            else:
+                assert body.new_athlete is not None  # noqa: S101  (the model allows nothing else)
+                staged = await curation.create_athlete_for(
+                    uow, staged_id, body.new_athlete.to_domain(), principal
+                )
+    return StagedResultOut.of(staged)
+
+
+@router.post(
+    "/staged-results/{staged_id}/verify",
+    summary="Mark verified (editors; never the person who entered it)",
+)
+async def verify_staged_result(
+    principal: CurrentPrincipal, database: Db, staged_id: UUID
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            return StagedResultOut.of(await curation.verify(uow, staged_id, principal))
+
+
+@router.post("/staged-results/{staged_id}/reject", summary="Reject with a reason (editors)")
+async def reject_staged_result(
+    principal: CurrentPrincipal, database: Db, staged_id: UUID, body: RejectIn
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            return StagedResultOut.of(await curation.reject(uow, staged_id, body.reason, principal))
+
+
+@router.post(
+    "/publications",
+    summary="Publish verified staged results (editors); each in its own transaction",
+)
+async def publish(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, body: PublicationIn
+) -> PublicationOut:
+    with _as_problems():
+        outcomes = await curation.publish(database, plugins, body.staged_result_ids, principal)
+    items = [PublicationItem.of(o) for o in outcomes]
+    published = sum(item.status == "published" for item in items)
+    return PublicationOut(published=published, failed=len(items) - published, items=items)
