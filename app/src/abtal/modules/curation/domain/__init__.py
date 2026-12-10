@@ -1,1 +1,492 @@
-"""curation domain layer."""
+"""The curation domain: getting results from a CSV (later also source adapters) to published,
+through a review nobody can skip alone.
+
+The result lifecycle has seven states (domain model), four while staged and three once published:
+
+    staged result:  pending → verified → published      or  rejected
+    result:         published → superseded | retracted   (competitions module)
+
+Publishing is the only way into ``result``. Whoever entered a staged result can't verify it, and
+only editors verify, reject and publish (CLAUDE.md invariants). Plain data and rules only.
+"""
+
+import csv
+import io
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Final
+from uuid import UUID
+
+from abtal.sports.contracts import (
+    CompetitionLevel,
+    JsonObject,
+    SportPlugin,
+    ValidationIssue,
+)
+from abtal.sports.schemas import payload_from_row, validate_against
+
+
+class BatchKind(StrEnum):
+    ADAPTER = "adapter"
+    CSV = "csv"
+    MANUAL = "manual"
+
+
+class BatchStatus(StrEnum):
+    RECEIVED = "received"  # stored, waiting for the worker to stage its rows
+    STAGED = "staged"
+    FAILED = "failed"  # nothing staged: see the batch's error
+
+
+class ReviewStatus(StrEnum):
+    PENDING = "pending"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+    PUBLISHED = "published"
+
+
+class MatchStatus(StrEnum):
+    UNMATCHED = "unmatched"  # no likely athlete: a curator picks one or creates one
+    SUGGESTED = "suggested"  # likely athletes listed as candidates; a curator confirms
+    CONFIRMED = "confirmed"  # an existing athlete, confirmed by a curator or a linked source ID
+    NEW = "new"  # a curator created a new athlete for this row
+
+
+class EventRound(StrEnum):
+    HEAT = "heat"
+    SEMI = "semi"
+    FINAL = "final"
+    DRAW = "draw"
+
+
+# ---------------------------------------------------------------- errors
+
+
+class CurationError(Exception):
+    """A curation rule was broken; the message says which."""
+
+
+class NotAllowedError(CurationError):
+    """The caller's role doesn't allow this action."""
+
+
+class SelfVerificationError(CurationError):
+    pass
+
+
+class BatchNotFoundError(CurationError):
+    pass
+
+
+class StagedResultNotFoundError(CurationError):
+    pass
+
+
+class InvalidInputError(CurationError):
+    def __init__(self, field: str, message: str) -> None:
+        self.field = field
+        super().__init__(f"{field}: {message}")
+
+
+class InvalidTransitionError(CurationError):
+    """Not possible in the staged result's current review state."""
+
+
+class NotReadyError(CurationError):
+    """The staged result still has problems or no athlete."""
+
+
+# ---------------------------------------------------------------- staged results
+
+
+@dataclass(frozen=True)
+class AthleteFields:
+    """The athlete as the CSV wrote them; matching decides who they are."""
+
+    name_en: str | None = None
+    name_ar: str | None = None
+    birth_date: date | None = None
+    club: str | None = None
+    external_id: str | None = None  # "<source>:<id>", e.g. "uipm:EGY-0042"
+
+    def names(self) -> list[str]:
+        return [name for name in (self.name_en, self.name_ar) if name]
+
+
+@dataclass(frozen=True)
+class RowDraft:
+    """One CSV row, read and checked, ready to stage. Issues don't stop it being staged: a curator
+    sees them in the review queue."""
+
+    row_number: int  # 2 for the first row after the header, as a spreadsheet shows it
+    source_ref: str
+    source_url: str | None
+    competition_name_en: str | None
+    competition_name_ar: str | None
+    competition_level: CompetitionLevel
+    event_date: date | None
+    discipline_key: str | None
+    category_key: str | None
+    round: EventRound
+    athlete: AthleteFields
+    rank: int | None
+    payload: JsonObject
+    schema_version: int
+    issues: tuple[ValidationIssue, ...]
+
+
+@dataclass(frozen=True)
+class Candidate:
+    athlete_id: UUID
+    score: float  # 0 to 1
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class StagedResult:
+    id: UUID
+    batch_id: UUID
+    external_key: str
+    row_number: int | None
+    sport_key: str
+    source_url: str | None
+    competition_name_en: str | None
+    competition_name_ar: str | None
+    competition_level: CompetitionLevel
+    event_date: date | None
+    discipline_key: str | None
+    category_key: str | None
+    round: EventRound
+    athlete: AthleteFields
+    rank: int | None
+    payload: JsonObject
+    schema_version: int
+    validation_errors: tuple[ValidationIssue, ...]
+    match_status: MatchStatus
+    athlete_id: UUID | None
+    review_status: ReviewStatus
+    entered_by: str
+    verified_by: str | None
+    rejection_reason: str | None
+    result_id: UUID | None
+    candidates: tuple[Candidate, ...] = ()
+
+
+@dataclass(frozen=True)
+class SkippedRow:
+    """A row that couldn't be staged at all (no source_ref, or a repeat within the file)."""
+
+    row_number: int
+    issues: tuple[ValidationIssue, ...]
+
+
+@dataclass(frozen=True)
+class Batch:
+    id: UUID
+    kind: BatchKind
+    source_key: str
+    sport_key: str
+    filename: str | None
+    started_by: str
+    status: BatchStatus
+    row_count: int = 0
+    staged_count: int = 0  # rows staged by this batch, with or without problems
+    invalid_count: int = 0  # rows with problems: staged with them, or skipped
+    duplicate_count: int = 0  # rows an earlier upload already staged (same source_ref)
+    skipped: tuple[SkippedRow, ...] = ()
+    error: str | None = None
+    created_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StagedFilter:
+    batch_id: UUID | None = None
+    review_status: ReviewStatus | None = None
+    match_status: MatchStatus | None = None
+    sport_key: str | None = None
+
+
+@dataclass(frozen=True)
+class PublishOutcome:
+    staged_result_id: UUID
+    result_id: UUID | None = None
+    error: Exception | None = field(default=None, compare=False)
+
+    @property
+    def published(self) -> bool:
+        return self.result_id is not None
+
+
+# ---------------------------------------------------------------- the CSV format
+
+CSV_SOURCE_KEY: Final = "csv"
+REQUIRED_COLUMNS: Final = (
+    "source_ref",
+    "competition_name_en",
+    "event_date",
+    "discipline",
+    "category",
+    "rank",
+)
+OPTIONAL_COLUMNS: Final = (
+    "source_url",
+    "source_file",
+    "competition_name_ar",
+    "competition_level",  # local, national (default), continental or world
+    "round",  # heat, semi, final (default) or draw
+    "athlete_name_en",
+    "athlete_name_ar",
+    "athlete_birth_date",
+    "athlete_club",
+    "athlete_external_id",
+)
+EXTERNAL_ID: Final = re.compile(r"^[a-z][a-z0-9_]*:\S+$")
+
+
+def external_key(sport_key: str, source_ref: str) -> str:
+    """Unique across sources: a re-upload of the same row is recognised, never staged twice."""
+    return f"{CSV_SOURCE_KEY}:{sport_key}:{source_ref}"
+
+
+def read_csv(content: bytes) -> tuple[list[str], list[dict[str, str]]]:
+    """The header and the rows of an upload. Refuses anything that isn't a UTF-8 CSV whose header
+    has every required column: those problems concern the whole file, not one row."""
+    try:
+        text = content.decode("utf-8-sig")  # Excel adds a byte-order mark
+    except UnicodeDecodeError as exc:
+        raise InvalidInputError("file", f"is not UTF-8 text (byte {exc.start})") from exc
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    header = [name.strip() for name in reader.fieldnames or []]
+    if not header:
+        raise InvalidInputError("file", "is empty: the first line must be the header")
+    repeated = sorted({name for name in header if header.count(name) > 1})
+    if repeated:
+        raise InvalidInputError("file", f"header repeats {', '.join(repeated)}")
+    missing = [name for name in REQUIRED_COLUMNS if name not in header]
+    if missing:
+        raise InvalidInputError("file", f"header is missing {', '.join(missing)}")
+    reader.fieldnames = header
+    rows = [{k: (v or "") for k, v in row.items() if isinstance(k, str)} for row in reader]
+    return header, rows
+
+
+def draft_rows(
+    rows: Sequence[Mapping[str, str]], sport: SportPlugin
+) -> tuple[list[RowDraft], list[SkippedRow]]:
+    """Read every row with the sport's CSV mapping and rules. A row without a usable source_ref,
+    or repeating an earlier row's, is skipped; every other row is drafted, issues and all."""
+    drafts: list[RowDraft] = []
+    skipped: list[SkippedRow] = []
+    first_row_of: dict[str, int] = {}
+    for number, row in enumerate(rows, start=2):
+        ref = (row.get("source_ref") or "").strip()
+        if not ref:
+            skipped.append(SkippedRow(number, (_issue("source_ref", "is required"),)))
+        elif ref in first_row_of:
+            message = f"repeats row {first_row_of[ref]}'s source_ref {ref!r}"
+            skipped.append(SkippedRow(number, (_issue("source_ref", message),)))
+        else:
+            first_row_of[ref] = number
+            drafts.append(draft_row(number, row, sport))
+    return drafts, skipped
+
+
+def draft_row(number: int, row: Mapping[str, str], sport: SportPlugin) -> RowDraft:
+    issues: list[ValidationIssue] = []
+
+    def cell(name: str) -> str | None:
+        return " ".join((row.get(name) or "").split()) or None
+
+    def required(name: str) -> str | None:
+        value = cell(name)
+        if value is None:
+            issues.append(_issue(name, "is required"))
+        return value
+
+    source_url = cell("source_url")
+    if source_url is None:
+        detail = (
+            "uploaded source files are not supported yet: give the source_url"
+            if cell("source_file")
+            else "is required: where a curator can check this result"
+        )
+        issues.append(_issue("source_url", detail))
+    elif not source_url.startswith(("https://", "http://")):
+        issues.append(_issue("source_url", f"{source_url!r} is not a web address"))
+
+    discipline = required("discipline")
+    if discipline and discipline not in {d.key for d in sport.disciplines}:
+        issues.append(_issue("discipline", f"{sport.key} has no discipline {discipline!r}"))
+    category = required("category")
+    if category and category not in {c.key for c in sport.categories}:
+        issues.append(_issue("category", f"{sport.key} has no category {category!r}"))
+
+    mapping = sport.csv_mapping()
+    payload, payload_issues = payload_from_row(mapping, row)
+    payload_issues = [ValidationIssue("/payload" + i.pointer, i.message) for i in payload_issues]
+    issues.extend(payload_issues)
+    if not payload_issues:
+        # The sport's full rules need a known discipline; without one, the schema still applies,
+        # so the curator sees every problem in one go.
+        if discipline in {d.key for d in sport.disciplines}:
+            sport_issues = sport.validate(payload, mapping.schema_version, discipline)
+        else:
+            sport_issues = validate_against(sport.schemas[mapping.schema_version], payload)
+        issues.extend(ValidationIssue("/payload" + i.pointer, i.message) for i in sport_issues)
+
+    athlete = AthleteFields(
+        name_en=cell("athlete_name_en"),
+        name_ar=cell("athlete_name_ar"),
+        birth_date=_date(cell("athlete_birth_date"), "athlete_birth_date", issues),
+        club=cell("athlete_club"),
+        external_id=_external_id(cell("athlete_external_id"), issues),
+    )
+    if not athlete.names():
+        issues.append(_issue("athlete_name_en", "give athlete_name_en, athlete_name_ar or both"))
+
+    return RowDraft(
+        row_number=number,
+        source_ref=" ".join((row.get("source_ref") or "").split()),
+        source_url=source_url,
+        competition_name_en=required("competition_name_en"),
+        competition_name_ar=cell("competition_name_ar"),
+        competition_level=_choice(
+            cell("competition_level"), CompetitionLevel, CompetitionLevel.NATIONAL, issues
+        ),
+        event_date=_date(required("event_date"), "event_date", issues),
+        discipline_key=discipline,
+        category_key=category,
+        round=_choice(cell("round"), EventRound, EventRound.FINAL, issues),
+        athlete=athlete,
+        rank=_rank(required("rank"), issues),
+        payload=payload,
+        schema_version=mapping.schema_version,
+        issues=tuple(sorted(issues, key=lambda i: (i.pointer, i.message))),
+    )
+
+
+def _issue(column: str, message: str) -> ValidationIssue:
+    return ValidationIssue("/" + column, message)
+
+
+def _date(raw: str | None, column: str, issues: list[ValidationIssue]) -> date | None:
+    if raw is None:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        issues.append(_issue(column, f"{raw!r} is not a date like 2026-10-14"))
+        return None
+
+
+def _rank(raw: str | None, issues: list[ValidationIssue]) -> int | None:
+    if raw is None:
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        issues.append(_issue("rank", f"{raw!r} is not a placing (1 or more)"))
+        return None
+    return int(raw)
+
+
+def _choice[E: StrEnum](
+    raw: str | None, kind: type[E], default: E, issues: list[ValidationIssue]
+) -> E:
+    if raw is None:
+        return default
+    try:
+        return kind(raw.lower())
+    except ValueError:
+        column = "competition_level" if kind is CompetitionLevel else "round"
+        allowed = ", ".join(member.value for member in kind)
+        issues.append(_issue(column, f"{raw!r} is not one of {allowed}"))
+        return default
+
+
+def _external_id(raw: str | None, issues: list[ValidationIssue]) -> str | None:
+    if raw is None:
+        return None
+    if not EXTERNAL_ID.fullmatch(raw):
+        issues.append(_issue("athlete_external_id", f"{raw!r} is not like uipm:EGY-0042"))
+        return None
+    return raw
+
+
+# ---------------------------------------------------------------- athlete matching
+
+# Domain model, "Athlete matching": 0.85 or more is the top suggestion, 0.6 to 0.85 a possible
+# match, below 0.6 not suggested. Names alone never confirm. Tuned after the first real imports.
+TOP_SUGGESTION: Final = 0.85
+POSSIBLE_MATCH: Final = 0.6
+NAME_WEIGHT: Final = 0.7
+BIRTH_DATE_WEIGHT: Final = 0.3
+
+
+class BirthDateCheck(StrEnum):
+    SAME = "same"
+    DIFFERENT = "different"
+    UNKNOWN = "unknown"  # missing on either side
+
+
+def compare_birth_dates(staged: date | None, known: date | None) -> BirthDateCheck:
+    if staged is None or known is None:
+        return BirthDateCheck.UNKNOWN
+    return BirthDateCheck.SAME if staged == known else BirthDateCheck.DIFFERENT
+
+
+def match_score(name_similarity: float, birth: BirthDateCheck) -> float:
+    """Name similarity (0 to 1, trigram) and date of birth into one score. An identical name with
+    an unknown date of birth reaches the top suggestion; with a different date it doesn't."""
+    birth_part = {BirthDateCheck.SAME: 1.0, BirthDateCheck.UNKNOWN: 0.5}.get(birth, 0.0)
+    return round(NAME_WEIGHT * name_similarity + BIRTH_DATE_WEIGHT * birth_part, 2)
+
+
+def split_external_id(value: str) -> tuple[str, str]:
+    source, _, ident = value.partition(":")
+    return source, ident
+
+
+# ---------------------------------------------------------------- review rules
+
+
+def check_can_match(staged: StagedResult) -> None:
+    if staged.review_status is not ReviewStatus.PENDING:
+        raise InvalidTransitionError(
+            f"staged result {staged.id} is {staged.review_status.value}: only pending results "
+            "can be matched"
+        )
+
+
+def check_can_verify(staged: StagedResult, editor_subject: str) -> None:
+    if staged.review_status is not ReviewStatus.PENDING:
+        raise InvalidTransitionError(
+            f"staged result {staged.id} is {staged.review_status.value}, not pending"
+        )
+    if staged.entered_by == editor_subject:
+        raise SelfVerificationError(
+            f"Staged result {staged.id} was entered by you. Another editor must verify it."
+        )
+    if staged.validation_errors:
+        raise NotReadyError(
+            f"staged result {staged.id} has {len(staged.validation_errors)} problem(s) to fix"
+        )
+    if staged.match_status not in {MatchStatus.CONFIRMED, MatchStatus.NEW}:
+        raise NotReadyError(f"staged result {staged.id} has no confirmed athlete yet")
+
+
+def check_can_reject(staged: StagedResult) -> None:
+    if staged.review_status not in {ReviewStatus.PENDING, ReviewStatus.VERIFIED}:
+        raise InvalidTransitionError(
+            f"staged result {staged.id} is {staged.review_status.value}: it can't be rejected"
+        )
+
+
+def check_can_publish(staged: StagedResult) -> None:
+    if staged.review_status is not ReviewStatus.VERIFIED:
+        raise InvalidTransitionError(
+            f"staged result {staged.id} is {staged.review_status.value}: only verified results "
+            "can be published"
+        )

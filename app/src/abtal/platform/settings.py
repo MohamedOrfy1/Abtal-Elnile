@@ -64,3 +64,16 @@ class Settings(BaseSettings):
     # between attempts.
     consumer_max_attempts: int = Field(default=5, ge=1)
     consumer_retry_delay_s: float = Field(default=10.0, gt=0)
+
+    # Curator sign-in (ADR-010): tokens must come from this issuer, for this audience. The keys
+    # default to Keycloak's JWKS endpoint under the issuer; production fetches them in-cluster.
+    oidc_issuer: str = "http://localhost:8080/realms/abtal"
+    oidc_audience: str = "abtal-api"
+    oidc_jwks_url: str | None = None
+
+    # Largest CSV a curator may upload (10,000 rows fit in about 2 MB).
+    csv_max_bytes: int = Field(default=5_000_000, ge=1)
+
+    @property
+    def jwks_url(self) -> str:
+        return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"

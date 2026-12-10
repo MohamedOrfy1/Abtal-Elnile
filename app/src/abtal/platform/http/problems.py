@@ -1,7 +1,7 @@
 """Errors as RFC 9457 problem details (API contracts), carrying the request's ``trace_id``.
 
-Domain errors will get their own ``type`` URIs; plain HTTP errors use ``about:blank`` with the
-status phrase as the title, as RFC 9457 recommends.
+Domain errors raise ``ProblemError`` with their own ``type`` URI (``/problems/<slug>``) and title;
+plain HTTP errors use ``about:blank`` with the status phrase as the title, as RFC 9457 recommends.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from abtal.platform.telemetry import current_trace_id
 
 PROBLEM_JSON = "application/problem+json"
+PROBLEM_TYPE_BASE = "https://abtal-elnile.example/problems/"
 TRACE_ID_HEADER = "X-Trace-Id"
 
 logger = structlog.get_logger(__name__)
@@ -36,6 +37,17 @@ class Problem(BaseModel):
     instance: str | None = None
     trace_id: str | None = None
     errors: list[ValidationIssue] | None = None
+
+
+class ProblemError(Exception):
+    """A domain error with its own problem type, e.g. 403 ``self-verification``."""
+
+    def __init__(self, status: int, slug: str, title: str, detail: str | None = None) -> None:
+        super().__init__(detail or title)
+        self.status = status
+        self.type = PROBLEM_TYPE_BASE + slug
+        self.title = title
+        self.detail = detail
 
 
 def _phrase(status: int) -> str:
@@ -58,10 +70,13 @@ def problem_response(
     detail: str | None = None,
     errors: list[ValidationIssue] | None = None,
     headers: Mapping[str, str] | None = None,
+    type_: str = "about:blank",
+    title: str | None = None,
 ) -> JSONResponse:
     trace_id = current_trace_id()
     problem = Problem(
-        title=_phrase(status),
+        type=type_,
+        title=title or _phrase(status),
         status=status,
         detail=detail,
         instance=request.url.path,
@@ -88,6 +103,10 @@ async def _http_error(request: Request, exc: StarletteHTTPException) -> Response
     return problem_response(request, status, detail=detail, headers=exc.headers)
 
 
+async def _problem_error(request: Request, exc: ProblemError) -> Response:
+    return problem_response(request, exc.status, detail=exc.detail, type_=exc.type, title=exc.title)
+
+
 async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
     errors = [
         ValidationIssue(pointer=json_pointer(error["loc"]), detail=error["msg"])
@@ -109,6 +128,7 @@ async def _unhandled_error(request: Request, exc: Exception) -> Response:
 
 _Handler = Callable[[Request, Any], Awaitable[Response]]
 _HANDLERS: tuple[tuple[type[Exception], _Handler], ...] = (
+    (ProblemError, _problem_error),
     (StarletteHTTPException, _http_error),
     (RequestValidationError, _validation_error),
     (Exception, _unhandled_error),
