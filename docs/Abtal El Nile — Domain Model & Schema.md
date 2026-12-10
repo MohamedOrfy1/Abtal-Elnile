@@ -71,7 +71,7 @@ All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `cre
 | `event` | `id`, `competition_id`, `sport_key`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches. `sport_key` lets composite foreign keys hold the competition, discipline and category to one sport |
 | `team_entry` and `team_entry_member` | `id`, `event_id`, `organization_id`; members: `athlete_id`, `leg_order` | Relays in swimming and pentathlon |
 | `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance` (JSONB: value, unit, direction), `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at`, `retraction_reason` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable. Until team entries arrive, `athlete_id` is required. A result is superseded at most once (unique `supersedes_id`), so corrections form a chain; a retracted result keeps its reason |
-| `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one |
+| `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one. A snapshot is a page an adapter fetched: `url` is where it was fetched from, `r2_key` names its stored copy by source and SHA-256, so one stored copy is one document (unique `r2_key`) |
 
 **Matches** (head-to-head contests inside an event)
 
@@ -87,7 +87,7 @@ Placements in the event (winner, runner-up, quarter-finalist) are results and fe
 | Table | Key columns | Constraints and notes |
 | --- | --- | --- |
 | `ingestion_batch` | `id`, `kind` (adapter, csv, manual), `source_key`, `sport_key`, `filename`, `content`, `content_hash`, `started_by`, `status` (received, staged, failed), row counts, `skipped`, `error` | One per adapter run or CSV upload. A CSV's bytes are kept as evidence of what was imported; `skipped` lists rows that couldn't be staged at all |
-| `staged_result` | `id`, `batch_id`, `external_key`, `row_number`, raw event fields (competition names and level, `event_date`, discipline, category, round), raw athlete fields, `rank`, `payload`, `schema_version`, `source_url`, `validation_errors`, `match_status` (unmatched, suggested, confirmed, new), `athlete_id`, `review_status` (pending, verified, rejected, published), `entered_by`, `verified_by`, `rejection_reason`, `result_id` | `external_key` unique: re-running an adapter cannot duplicate; `verified_by <> entered_by`; an athlete exactly when confirmed or new; a result exactly when published |
+| `staged_result` | `id`, `batch_id`, `external_key`, `row_number`, raw event fields (competition names and level, `event_date`, discipline, category, round), raw athlete fields, `rank`, `payload`, `schema_version`, `source_url`, `validation_errors`, `match_status` (unmatched, suggested, confirmed, new), `athlete_id`, `review_status` (pending, verified, rejected, published), `entered_by` (`adapter:<source>` for an adapter's rows), `verified_by`, `rejection_reason`, `result_id`, `source_document_id` (the snapshot an adapter read it from) | `external_key` unique: re-running an adapter cannot duplicate; `verified_by <> entered_by`; an athlete exactly when confirmed or new; a result exactly when published |
 | `match_candidate` | `staged_result_id`, `athlete_id`, `score`, `reasons` | Suggested matches, ranked by score |
 | `audit_log` | `id` (bigserial), `actor`, `action`, `entity_type`, `entity_id`, `before`, `after`, `at` | Append-only: the app's database role has no UPDATE or DELETE on it |
 
@@ -114,7 +114,7 @@ A correction publishes a new result whose `supersedes_id` points at the old one,
 
 ## Plug-in contracts
 
-Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it. Squash and swimming (build step 6) refined it: `validate` takes the discipline, `rank` receives every result in the window, and `performance` may return None.
+Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it. Squash and swimming (build step 6) refined it: `validate` takes the discipline, `rank` receives every result in the window, and `performance` may return None. The first source (build step 11) refined it again: `plan` takes the window's end as well as its start, so a plan never depends on today's date; `EventIn` carries the competition level and round; and a source stages athletes representing Egypt only, with external IDs that name where they come from (`enwiki:Mostafa_Asal`).
 
 ```python
 from typing import Protocol, Iterable
@@ -143,7 +143,7 @@ class SourcePlugin(Protocol):
     contract_version: int
     rate_limit: RateLimit                      # e.g. 1 request every 2 s
 
-    def plan(self, since: date) -> Iterable[FetchTask]: ...
+    def plan(self, since: date, until: date) -> Iterable[FetchTask]: ...  # depends on the dates alone
     def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument: ...
     def parse(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn]: ...
 ```
@@ -154,9 +154,10 @@ class SourcePlugin(Protocol):
 - `RankingInput`: one published result in the ranking window, with its performance, date, competition level and payload. An athlete may have several; how they combine is the sport's ranking rule (swimming: best time; squash: points table, best four results).
 - `RankedEntry`: rank (ties share one: 1, 2, 2, 4), athlete, the best result it points back to, and the value the ranking is ordered by.
 - `CsvMapping`: the sport columns of the import CSV (payload paths with dots for nesting), the schema version they fill, and the discipline of the template's example row.
-- `StagedResultIn`: external key, raw athlete fields (names, licence number, nation, date of birth), event details and the payload. Matching to real athletes is the core's job, never the plug-in's.
+- `StagedResultIn`: external key (`<source key>:<the source's own id>`), the page to check it on, raw athlete fields (names, nation "EGY", date of birth, an external ID like `enwiki:Mostafa_Asal`), event details (competition, last day, discipline, category, level, round, place) and the payload. Matching to real athletes is the core's job, never the plug-in's.
+- `PoliteClient`: the runner's HTTP client, the only one a source gets. It reads robots.txt before anything else on a site, spaces requests by the source's `RateLimit` (or a longer crawl-delay), retries with backoff, and names the project and its operator in the User-Agent.
 
-**Contract tests.** A shared pytest suite runs against every registered plug-in: schemas are valid JSON Schema, each fixture payload validates, `performance()` orders fixtures correctly, `rank()` is deterministic and gives the expected ranking for each ranking fixture, and `parse()` turns each saved source page into the expected staged results.
+**Contract tests.** A shared pytest suite runs against every registered plug-in: schemas are valid JSON Schema, each fixture payload validates, `performance()` orders fixtures correctly, `rank()` is deterministic and gives the expected ranking for each ranking fixture, and `parse()` turns each saved source page into the expected staged results, each for an Egyptian athlete, keyed under the source, valid for its sport.
 
 ## Events
 
@@ -199,6 +200,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 
 - **Events contain matches.** A competition holds events (for example men's singles); an event holds matches and the final placements. Placements are results and feed rankings; matches feed head-to-head history. The same structure covers pentathlon's fencing elimination bouts.
 - **Rankings and records are rebuilt, not patched.** Each `result.*` event names the rankings it can change; the worker recomputes each one, and each record's history, from every published result, under an advisory lock. Rebuilding is idempotent, ignores event order, and makes corrections and retractions the same operation as publishing. A record history replays results in date order (then publication order within a day), so a record set and beaten on the same day is only kept if it was published first.
+- **Adapters stage, curators decide.** An adapter run is one ingestion batch. Every page it fetches is kept unchanged (the document store, R2 in production) and becomes a snapshot source document; every result read from it is staged and reviewed like a CSV row, entered by `adapter:<source>` so that any one editor may verify it, and published pointing at that snapshot. A source whose terms forbid automated access is never used, whatever its robots.txt says (PRD, "Sources checked").
 - **Seasons are calendar years** (January to December) for all four sports in v1. Each plug-in's `season_of()` can change this later without touching the core. Records are all-time.
 - **UIPM publishes points per discipline.** Result pages list the total plus points and raw performance for each discipline (fencing, obstacle or riding, swimming, laser run). Older events use other formats (riding, or separate running and shooting), so the pentathlon plug-in ships one schema version per format.
 - **Athlete matching:**
