@@ -13,10 +13,14 @@ from abtal.modules.athletes.domain import (
     AliasKind,
     Athlete,
     AthleteChanges,
+    AthleteGender,
     AthleteMergedError,
+    AthleteNames,
     AthleteNotFoundError,
+    AthletesError,
     AthleteStatus,
     ExternalIdTakenError,
+    InvalidAthleteError,
     Keep,
     NameLang,
     NameMatch,
@@ -24,6 +28,7 @@ from abtal.modules.athletes.domain import (
     Organization,
     OrganizationNotFoundError,
     OrganizationType,
+    OverlappingAffiliationError,
     base_slug,
     check_birth_date,
     check_country,
@@ -36,6 +41,42 @@ from abtal.platform.events import Actor, new_event
 from abtal.platform.ids import new_id
 from abtal.platform.names import normalize_name
 from abtal.platform.unit_of_work import UnitOfWork
+
+# The module's public interface: these functions and the types they take, return and raise.
+# Other modules import only from here (import-linter), never from domain or repository.
+__all__ = [
+    "ATHLETE_UPDATED",
+    "Affiliation",
+    "AliasKind",
+    "Athlete",
+    "AthleteChanges",
+    "AthleteGender",
+    "AthleteMergedError",
+    "AthleteNames",
+    "AthleteNotFoundError",
+    "AthleteStatus",
+    "AthletesError",
+    "ExternalIdTakenError",
+    "InvalidAthleteError",
+    "NameLang",
+    "NameMatch",
+    "NewAthlete",
+    "Organization",
+    "OrganizationNotFoundError",
+    "OrganizationType",
+    "OverlappingAffiliationError",
+    "add_affiliation",
+    "add_alias",
+    "affiliations",
+    "athlete_by_external_id",
+    "get_athlete",
+    "get_athlete_by_slug",
+    "link_external_id",
+    "register_athlete",
+    "register_organization",
+    "similar_athletes",
+    "update_athlete",
+]
 
 ATHLETE_UPDATED = "athlete.updated.v1"
 SIMILAR_NAMES_LIMIT = 10
