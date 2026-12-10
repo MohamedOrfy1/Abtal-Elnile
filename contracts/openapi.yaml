@@ -36,8 +36,452 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReadyResponse'
+  /curation/v1/batches:
+    post:
+      tags:
+      - curation
+      summary: Upload a CSV for one sport; the worker stages its rows
+      operationId: upload_csv_curation_v1_batches_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_upload_csv_curation_v1_batches_post'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - keycloak: []
+  /curation/v1/batches/{batch_id}:
+    get:
+      tags:
+      - curation
+      summary: A batch's status and row-by-row report
+      operationId: get_batch_curation_v1_batches__batch_id__get
+      security:
+      - keycloak: []
+      parameters:
+      - name: batch_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Batch Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/staged-results:
+    get:
+      tags:
+      - curation
+      summary: The review queue, oldest first
+      operationId: list_staged_results_curation_v1_staged_results_get
+      security:
+      - keycloak: []
+      parameters:
+      - name: batch
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Batch
+      - name: review_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/ReviewStatus'
+          - type: 'null'
+          title: Review Status
+      - name: match_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/MatchStatus'
+          - type: 'null'
+          title: Match Status
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/staged-results/{staged_id}:
+    get:
+      tags:
+      - curation
+      summary: One staged result with its candidates
+      operationId: get_staged_result_curation_v1_staged_results__staged_id__get
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/staged-results/{staged_id}/match:
+    post:
+      tags:
+      - curation
+      summary: Confirm an existing athlete, or create a new one, for the staged result
+      operationId: match_staged_result_curation_v1_staged_results__staged_id__match_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/staged-results/{staged_id}/verify:
+    post:
+      tags:
+      - curation
+      summary: Mark verified (editors; never the person who entered it)
+      operationId: verify_staged_result_curation_v1_staged_results__staged_id__verify_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/staged-results/{staged_id}/reject:
+    post:
+      tags:
+      - curation
+      summary: Reject with a reason (editors)
+      operationId: reject_staged_result_curation_v1_staged_results__staged_id__reject_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/publications:
+    post:
+      tags:
+      - curation
+      summary: Publish verified staged results (editors); each in its own transaction
+      operationId: publish_curation_v1_publications_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicationIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - keycloak: []
 components:
   schemas:
+    AthleteInOut:
+      properties:
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        birth_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Birth Date
+        club:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Club
+        external_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Id
+      type: object
+      required:
+      - name_en
+      - name_ar
+      - birth_date
+      - club
+      - external_id
+      title: AthleteInOut
+    BatchOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          title: Kind
+        source_key:
+          type: string
+          title: Source Key
+        sport:
+          type: string
+          title: Sport
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Filename
+        started_by:
+          type: string
+          title: Started By
+        status:
+          type: string
+          enum:
+          - received
+          - staged
+          - failed
+          title: Status
+        rows:
+          type: integer
+          title: Rows
+          description: Rows in the file
+        staged:
+          type: integer
+          title: Staged
+          description: Rows this batch staged, with or without problems
+        invalid:
+          type: integer
+          title: Invalid
+          description: 'Rows with problems: staged with them, or skipped'
+        duplicates:
+          type: integer
+          title: Duplicates
+          description: Rows an earlier upload already staged
+        skipped:
+          items:
+            $ref: '#/components/schemas/SkippedRowOut'
+          type: array
+          title: Skipped
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Created At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+      type: object
+      required:
+      - id
+      - kind
+      - source_key
+      - sport
+      - filename
+      - started_by
+      - status
+      - rows
+      - staged
+      - invalid
+      - duplicates
+      - skipped
+      - error
+      - created_at
+      - completed_at
+      title: BatchOut
+    Body_upload_csv_curation_v1_batches_post:
+      properties:
+        sport:
+          type: string
+          title: Sport
+          examples:
+          - squash
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+          description: UTF-8 CSV with a header row
+      type: object
+      required:
+      - sport
+      - file
+      title: Body_upload_csv_curation_v1_batches_post
+    CandidateOut:
+      properties:
+        athlete_id:
+          type: string
+          format: uuid
+          title: Athlete Id
+        score:
+          type: number
+          title: Score
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+      type: object
+      required:
+      - athlete_id
+      - score
+      - reasons
+      title: CandidateOut
     CheckResult:
       properties:
         status:
@@ -55,6 +499,30 @@ components:
       required:
       - status
       title: CheckResult
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Issue:
+      properties:
+        pointer:
+          type: string
+          title: Pointer
+          examples:
+          - /payload/placement_round
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - pointer
+      - message
+      title: Issue
     LiveResponse:
       properties:
         status:
@@ -64,6 +532,160 @@ components:
           default: ok
       type: object
       title: LiveResponse
+    MatchIn:
+      properties:
+        athlete_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Athlete Id
+        new_athlete:
+          anyOf:
+          - $ref: '#/components/schemas/NewAthleteIn'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: MatchIn
+      description: 'Exactly one: an existing athlete, or the details of a new one.'
+    MatchStatus:
+      type: string
+      enum:
+      - unmatched
+      - suggested
+      - confirmed
+      - new
+      title: MatchStatus
+    NewAthleteIn:
+      properties:
+        given_name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Given Name Ar
+        family_name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Family Name Ar
+        given_name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Given Name En
+        family_name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Family Name En
+        gender:
+          type: string
+          enum:
+          - m
+          - f
+          title: Gender
+        birth_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Birth Date
+        governorate:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Governorate
+          examples:
+          - alexandria
+      additionalProperties: false
+      type: object
+      required:
+      - gender
+      title: NewAthleteIn
+    PublicationIn:
+      properties:
+        staged_result_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          maxItems: 100
+          minItems: 1
+          title: Staged Result Ids
+      additionalProperties: false
+      type: object
+      required:
+      - staged_result_ids
+      title: PublicationIn
+    PublicationItem:
+      properties:
+        staged_result_id:
+          type: string
+          format: uuid
+          title: Staged Result Id
+        status:
+          type: string
+          enum:
+          - published
+          - failed
+          title: Status
+        result_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Result Id
+        problem:
+          anyOf:
+          - $ref: '#/components/schemas/PublishProblem'
+          - type: 'null'
+      type: object
+      required:
+      - staged_result_id
+      - status
+      title: PublicationItem
+    PublicationOut:
+      properties:
+        published:
+          type: integer
+          title: Published
+        failed:
+          type: integer
+          title: Failed
+        items:
+          items:
+            $ref: '#/components/schemas/PublicationItem'
+          type: array
+          title: Items
+      type: object
+      required:
+      - published
+      - failed
+      - items
+      title: PublicationOut
+    PublishProblem:
+      properties:
+        type:
+          type: string
+          title: Type
+        title:
+          type: string
+          title: Title
+        status:
+          type: integer
+          title: Status
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - type
+      - title
+      - status
+      - detail
+      title: PublishProblem
     ReadyResponse:
       properties:
         status:
@@ -82,3 +704,228 @@ components:
       - status
       - checks
       title: ReadyResponse
+    RejectIn:
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: RejectIn
+    ReviewStatus:
+      type: string
+      enum:
+      - pending
+      - verified
+      - rejected
+      - published
+      title: ReviewStatus
+    SkippedRowOut:
+      properties:
+        row_number:
+          type: integer
+          title: Row Number
+        issues:
+          items:
+            $ref: '#/components/schemas/Issue'
+          type: array
+          title: Issues
+      type: object
+      required:
+      - row_number
+      - issues
+      title: SkippedRowOut
+    StagedResultOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        batch_id:
+          type: string
+          format: uuid
+          title: Batch Id
+        external_key:
+          type: string
+          title: External Key
+        row_number:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Row Number
+        sport:
+          type: string
+          title: Sport
+        source_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Url
+        competition_name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Competition Name En
+        competition_name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Competition Name Ar
+        competition_level:
+          type: string
+          title: Competition Level
+        event_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Event Date
+        discipline:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Discipline
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        round:
+          type: string
+          title: Round
+        athlete_in:
+          $ref: '#/components/schemas/AthleteInOut'
+          description: The athlete as the source wrote them
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        schema_version:
+          type: integer
+          title: Schema Version
+        validation_errors:
+          items:
+            $ref: '#/components/schemas/Issue'
+          type: array
+          title: Validation Errors
+        match_status:
+          $ref: '#/components/schemas/MatchStatus'
+        athlete_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Athlete Id
+        candidates:
+          items:
+            $ref: '#/components/schemas/CandidateOut'
+          type: array
+          title: Candidates
+        review_status:
+          $ref: '#/components/schemas/ReviewStatus'
+        entered_by:
+          type: string
+          title: Entered By
+        verified_by:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Verified By
+        rejection_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Rejection Reason
+        result_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Result Id
+      type: object
+      required:
+      - id
+      - batch_id
+      - external_key
+      - row_number
+      - sport
+      - source_url
+      - competition_name_en
+      - competition_name_ar
+      - competition_level
+      - event_date
+      - discipline
+      - category
+      - round
+      - athlete_in
+      - rank
+      - payload
+      - schema_version
+      - validation_errors
+      - match_status
+      - athlete_id
+      - candidates
+      - review_status
+      - entered_by
+      - verified_by
+      - rejection_reason
+      - result_id
+      title: StagedResultOut
+    StagedResultPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/StagedResultOut'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: Pass as ?cursor= for the next page; null at the end
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: StagedResultPage
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    keycloak:
+      type: http
+      description: A Keycloak access token for the audience abtal-api (ADR-010).
+      scheme: bearer
