@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     # production moves them to Cloudflare R2 (build step 16).
     document_store_dir: Path = Path("var/documents")
 
+    # Source adapters (ADR-007). The contact goes in the User-Agent, so a site can reach whoever
+    # runs the adapter (Wikimedia's policy asks for it): an email address or a web page. No
+    # default: `abtal adapter` refuses to run without one.
+    adapter_contact: str | None = None
+    adapter_window_days: int = Field(default=365, ge=1)  # how far back a run looks by default
+    adapter_timeout_s: float = Field(default=30.0, gt=0)
+    adapter_max_attempts: int = Field(default=4, ge=1)
+    adapter_max_page_bytes: int = Field(default=20_000_000, ge=1)
+
     @property
     def jwks_url(self) -> str:
         return self.oidc_jwks_url or f"{self.oidc_issuer}/protocol/openid-connect/certs"

@@ -92,9 +92,9 @@ class PoliteHttpClient:
         policy: FetchPolicy,
         *,
         transport: httpx2.BaseTransport | None = None,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], float] | None = None,
+        sleep: Callable[[float], None] | None = None,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self.policy = policy
         self._client = httpx2.Client(
@@ -103,7 +103,9 @@ class PoliteHttpClient:
             follow_redirects=True,
             transport=transport,
         )
-        self._clock, self._sleep, self._now = clock, sleep, now
+        self._clock = clock or time.monotonic
+        self._sleep = sleep or time.sleep
+        self._now = now or (lambda: datetime.now(UTC))
         self._sites: dict[str, _Site] = {}
         self.requests = 0  # every request sent, robots.txt and retries included
 
