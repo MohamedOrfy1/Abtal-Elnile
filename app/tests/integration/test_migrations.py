@@ -12,7 +12,9 @@ from sqlalchemy import Connection, inspect, make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from abtal import migrations
-from abtal.platform import inbox, outbox  # noqa: F401  (registers the tables on metadata)
+from abtal.modules.athletes import repository as athletes  # noqa: F401  (registers tables)
+from abtal.modules.competitions import repository as competitions  # noqa: F401
+from abtal.platform import inbox, outbox  # noqa: F401
 from abtal.platform.db import metadata
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -54,22 +56,26 @@ def _schema_diff(connection: Connection) -> list[Any]:
     return list(compare_metadata(context, metadata))
 
 
-async def test_upgrade_creates_the_platform_tables_and_downgrade_removes_them(
-    scratch_url: str,
-) -> None:
+PLATFORM_TABLES = {"alembic_version", "outbox", "inbox"}
+
+
+async def test_each_revision_goes_up_and_down_cleanly(scratch_url: str) -> None:
     # Alembic's env.py runs its own event loop, so it runs in a worker thread here.
-    await anyio.to_thread.run_sync(migrations.upgrade, scratch_url)
-    after_upgrade: set[str] = await _inspect(scratch_url, _table_names)
+    upgrade, downgrade = migrations.upgrade, migrations.downgrade
+    await anyio.to_thread.run_sync(upgrade, scratch_url)
+    at_head: set[str] = await _inspect(scratch_url, _table_names)
 
-    await anyio.to_thread.run_sync(migrations.downgrade, scratch_url, "base")
-    after_downgrade: set[str] = await _inspect(scratch_url, _table_names)
+    await anyio.to_thread.run_sync(downgrade, scratch_url, "0001")
+    at_0001: set[str] = await _inspect(scratch_url, _table_names)
+    await anyio.to_thread.run_sync(downgrade, scratch_url, "base")
+    at_base: set[str] = await _inspect(scratch_url, _table_names)
+    await anyio.to_thread.run_sync(upgrade, scratch_url)
+    again: set[str] = await _inspect(scratch_url, _table_names)
 
-    await anyio.to_thread.run_sync(migrations.upgrade, scratch_url)
-    after_reupgrade: set[str] = await _inspect(scratch_url, _table_names)
-
-    assert after_upgrade == {"alembic_version", "outbox", "inbox"}
-    assert after_downgrade == {"alembic_version"}
-    assert after_reupgrade == after_upgrade
+    assert at_head == set(metadata.tables) | {"alembic_version"}
+    assert at_0001 == PLATFORM_TABLES
+    assert at_base == {"alembic_version"}
+    assert again == at_head
 
 
 async def test_table_definitions_match_the_migrations(scratch_url: str) -> None:

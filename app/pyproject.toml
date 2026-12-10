@@ -95,6 +95,8 @@ ignore = [
 "tools/**" = ["T20"]
 # The registry inspects plug-in objects it can't trust yet: Any is the honest type there.
 "src/abtal/sports/registry.py" = ["ANN401"]
+# Arabic letters on purpose: ruff takes some for look-alike Latin ones.
+"src/abtal/platform/names.py" = ["RUF001", "RUF002"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -151,6 +153,8 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
+# Async SQLAlchemy runs the driver in greenlets; without this, lines after a switch go untraced.
+concurrency = ["thread", "greenlet"]
 source = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 
 [tool.coverage.report]
@@ -160,7 +164,6 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 
 # ---------------------------------------------------------------- import-linter
 # Never weaken these contracts to make code pass (CLAUDE.md).
-# Cross-module layering (which module sits above which) is added in build step 7.
 [tool.importlinter]
 root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 include_external_packages = true
@@ -174,6 +177,16 @@ layers = [
     "abtal.modules",
     "abtal.sports",
     "abtal.platform",
+]
+
+[[tool.importlinter.contracts]]
+# Modules in one layer share IDs, not calls (domain model: "Modules").
+name = "Modules: public_api -> curation | rankings | search -> athletes | competitions"
+type = "layers"
+layers = [
+    "abtal.modules.public_api",
+    "abtal.modules.curation | abtal.modules.rankings | abtal.modules.search",
+    "abtal.modules.athletes | abtal.modules.competitions",
 ]
 
 [[tool.importlinter.contracts]]

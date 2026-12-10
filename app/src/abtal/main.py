@@ -4,14 +4,16 @@
 - ``abtal worker``: event consumers.
 - ``abtal relay``: the outbox relay, one active at a time.
 - ``abtal adapter <source>``: one run of a source plug-in, for its Kubernetes CronJob.
-- ``abtal migrate``: Alembic upgrade to head, as an Argo CD PreSync Job.
+- ``abtal migrate``: Alembic upgrade to head, then the sport catalog from the plug-ins, as an
+  Argo CD PreSync Job.
 
 ``api``, ``worker`` and ``relay`` serve ``/health/live`` and ``/health/ready`` for their probes.
-Every mode except ``migrate`` loads the plug-in registry first and refuses to start if a plug-in
+Every mode loads the plug-in registry first and refuses to start if a plug-in
 fails its checks (ADR-001).
 """
 
 import argparse
+import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,10 +24,13 @@ from fastapi import FastAPI
 
 import abtal
 from abtal import adapter_runner, app, migrations, workers
+from abtal.modules.competitions import service as competitions
+from abtal.modules.competitions.domain import CatalogCounts
 from abtal.platform import db
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry, install_globally
+from abtal.platform.unit_of_work import unit_of_work
 from abtal.sports.registry import PluginLoadError, PluginRegistry, load_registry
 from abtal.workers import relay, worker
 
@@ -107,14 +112,32 @@ def _run_adapter(settings: Settings, source: str) -> int:
 
 
 def _migrate(settings: Settings) -> int:
+    """Upgrade the schema, then mirror the installed sport plug-ins into the catalog tables. Runs
+    once per deploy, before the new version starts, so every pod finds the catalog it expects."""
     logger.info("migrate.started")
+    plugins = _plugins()
     try:
         migrations.upgrade(settings.database_url.get_secret_value())
+        counts = asyncio.run(_sync_catalog(settings, plugins))
     except Exception:
         logger.exception("migrate.failed")
         return 1
-    logger.info("migrate.completed")
+    logger.info(
+        "migrate.completed",
+        sports=counts.sports,
+        disciplines=counts.disciplines,
+        categories=counts.categories,
+    )
     return 0
+
+
+async def _sync_catalog(settings: Settings, plugins: PluginRegistry) -> CatalogCounts:
+    database = db.Database.from_settings(settings)
+    try:
+        async with unit_of_work(database) as uow:
+            return await competitions.sync_catalog(uow, plugins)
+    finally:
+        await database.dispose()
 
 
 def _parser() -> argparse.ArgumentParser:
