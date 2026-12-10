@@ -70,7 +70,7 @@ All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `cre
 | `competition` | `id`, `sport_key`, `name_ar`, `name_en`, `level` (local, national, continental, world), `start_date`, `end_date`, `city`, `country` |  |
 | `event` | `id`, `competition_id`, `sport_key`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches. `sport_key` lets composite foreign keys hold the competition, discipline and category to one sport |
 | `team_entry` and `team_entry_member` | `id`, `event_id`, `organization_id`; members: `athlete_id`, `leg_order` | Relays in swimming and pentathlon |
-| `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance` (JSONB: value, unit, direction), `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable. Until team entries arrive, `athlete_id` is required |
+| `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance` (JSONB: value, unit, direction), `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at`, `retraction_reason` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable. Until team entries arrive, `athlete_id` is required. A result is superseded at most once (unique `supersedes_id`), so corrections form a chain; a retracted result keeps its reason |
 | `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one |
 
 **Matches** (head-to-head contests inside an event)
@@ -182,7 +182,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 
 | Rule | Enforced by |
 | --- | --- |
-| A published result is never updated; a correction inserts a new row with `supersedes_id` and marks the old one `superseded` | Service, plus the trigger `result_is_immutable`: what a result says never changes, and its status only moves from published to superseded or retracted |
+| A published result is never updated; a correction inserts a new row with `supersedes_id` and marks the old one `superseded` | Service, plus the trigger `result_is_immutable`: what a result says (and what it supersedes) never changes, its status only moves from published to superseded or retracted, and a retraction reason is set once |
 | A result belongs to exactly one athlete or one team entry | CHECK constraint |
 | The payload validates against its sport's schema version, and `schema_version` never changes after publishing | Service (via the sport plug-in) on stage and publish |
 | Re-running an adapter or re-uploading a CSV never creates duplicates | Unique `staged_result.external_key` and unique (`source_key`, `external_id`) on `athlete_external_id` |

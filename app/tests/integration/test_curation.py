@@ -458,7 +458,8 @@ async def test_a_published_result_never_changes(
             await connection.execute(text("UPDATE result SET rank = 2 WHERE id = :id"), where)
     async with db.engine.begin() as connection:  # retracting is a status change: allowed
         await connection.execute(
-            text("UPDATE result SET status = 'retracted' WHERE id = :id"), where
+            text("UPDATE result SET status = 'retracted', retraction_reason = 'x' WHERE id = :id"),
+            where,
         )
     with pytest.raises(IntegrityError, match="already retracted"):
         async with db.engine.begin() as connection:

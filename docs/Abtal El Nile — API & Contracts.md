@@ -59,8 +59,8 @@ Used by the HTMX curator console, scripts and integration tests. Editors can do 
 | `POST /curation/v1/staged-results/{id}/verify` | editor | Marks verified; refused with `403` if the caller entered it |
 | `POST /curation/v1/staged-results/{id}/reject` | editor | Rejects with a reason |
 | `POST /curation/v1/publications` | editor | Publishes a list of verified staged results and matches; each one is its own transaction, and the response lists what succeeded |
-| `POST /curation/v1/results/{id}/corrections` | editor | Publishes a corrected payload or rank as a new result superseding the old one |
-| `POST /curation/v1/results/{id}/retraction` | editor | Retracts a published result with a reason |
+| `POST /curation/v1/results/{id}/corrections` | editor | Publishes a corrected payload or rank as a new result superseding the old one. The body is the whole corrected result (`rank`, `payload`) with a `reason` and, optionally, a new `source_url`; answers `201` with the new result |
+| `POST /curation/v1/results/{id}/retraction` | editor | Retracts a published result with a reason. Only a published result can be corrected or retracted: a superseded one answers `409` (act on its correction) |
 | `POST /curation/v1/athletes/{id}/merge` | editor | Merges this athlete into `into_athlete_id` |
 | `PATCH /curation/v1/athletes/{id}` | curator | Edits names, aliases, photo, affiliations |
 | `GET /curation/v1/audit` | editor | Audit log, filter by `entity_type`, `entity_id`, `actor`, date range |

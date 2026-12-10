@@ -13,7 +13,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 - Modular monolith with a microkernel core (ADR-001). Sports and sources are plug-ins in `app/plugins/`, discovered via Python entry points, validated at startup.
 - Plug-ins are pure: no DB access, no network (except `SourcePlugin.fetch` through the runner's polite client). The core does all I/O.
 - Results: shared relational columns + `payload` JSONB + `schema_version`, validated by the sport plug-in's JSON Schema (ADR-002).
-- Python 3.13, FastAPI, Pydantic v2, async SQLAlchemy 2.0, Alembic (ADR-003). HTMX + Jinja2 frontend, no JS framework (ADR-004).
+- Python 3.13, FastAPI, Pydantic v2, async SQLAlchemy 2.0, Alembic (ADR-003). HTMX + Jinja2 frontend, no JS framework (ADR-004). Every page follows the project's design system (Flag Red accent, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing animates in a loop, Arabic right-to-left and English): read it before writing templates or CSS.
 - Transactional outbox → relay → RabbitMQ → idempotent consumers with an `inbox` table, DLQs (ADR-005).
 - Meilisearch for search with our own Arabic name normalizer (ADR-006).
 - Source adapters run as Kubernetes CronJobs (ADR-007).
@@ -68,5 +68,13 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 6. Squash and swimming plug-ins (shape the contract before freezing it).
 7. Athletes and competitions modules.
 8. Curation first slice: CSV import → match → verify → publish → outbox event.
+9. Rankings and records: consumers rebuild national rankings and records from published results.
+10. Corrections and retractions: superseding results, retracting with a reason, their events.
+11. Fetching: the adapter runner and the first source plug-in. Check the source's terms of use and robots.txt first; drop any source that forbids automated access.
+12. Curator console (HTMX): upload, review queue, match, verify, publish; browser sign-in through Keycloak.
+13. Public API (`/v1`) and search (Meilisearch with our Arabic normalizer).
+14. Public pages (HTMX): search, athlete profile, rankings, records.
+15. Weightlifting and pentathlon plug-ins with their sources; freeze plug-in contract v1.
+16. Production: k3s, Argo CD, Cloudflare Tunnel; load and chaos tests.
 
 Work one step per branch and pull request. Keep commits small and descriptive.

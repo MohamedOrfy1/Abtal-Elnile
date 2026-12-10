@@ -6,7 +6,9 @@ Every change other modules care about records an event in the same unit of work:
 Who may publish is the caller's business (the curation module lets only editors).
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from abtal.modules.competitions import repository as repo
@@ -24,6 +26,9 @@ from abtal.modules.competitions.domain import (
     NewEvent,
     NewResult,
     Result,
+    ResultCorrection,
+    ResultNotFoundError,
+    ResultNotPublishedError,
     ResultStatus,
     Round,
     UnknownInCatalogError,
@@ -34,14 +39,16 @@ from abtal.modules.competitions.domain import (
 from abtal.platform.events import Actor, new_event
 from abtal.platform.ids import new_id
 from abtal.platform.unit_of_work import UnitOfWork
-from abtal.sports.contracts import RankingInput
+from abtal.sports.contracts import RankingInput, SportPlugin, ValidationIssue
 from abtal.sports.registry import PluginRegistry
 
 # The module's public interface: these functions and the types they take, return and raise.
 # Other modules import only from here (import-linter), never from domain or repository.
 __all__ = [
     "COMPETITION_UPDATED",
+    "RESULT_CORRECTED",
     "RESULT_PUBLISHED",
+    "RESULT_RETRACTED",
     "CatalogCounts",
     "Competition",
     "CompetitionLevel",
@@ -55,11 +62,15 @@ __all__ = [
     "NewEvent",
     "NewResult",
     "Result",
+    "ResultCorrection",
+    "ResultNotFoundError",
+    "ResultNotPublishedError",
     "ResultStatus",
     "Round",
     "UnknownInCatalogError",
     "add_event",
     "category_id_of",
+    "correct_result",
     "create_competition",
     "events_of",
     "find_or_create_competition",
@@ -68,11 +79,14 @@ __all__ = [
     "get_result",
     "publish_result",
     "ranking_inputs",
+    "retract_result",
     "sync_catalog",
 ]
 
 COMPETITION_UPDATED = "competition.updated.v1"
 RESULT_PUBLISHED = "result.published.v1"
+RESULT_CORRECTED = "result.corrected.v1"
+RESULT_RETRACTED = "result.retracted.v1"
 
 # Display names for the catalog's sport rows; a sport without one shows its key.
 SPORT_NAMES = {
@@ -203,17 +217,7 @@ async def publish_result(
     )
     await repo.insert_result(uow.session, created)
 
-    # Rankings this result can change; none for a result without a performance (DNF, DSQ).
-    ranking_keys = []
-    if created.performance is not None:
-        ranking_keys.append(
-            {
-                "sport": found.sport_key,
-                "discipline": found.discipline_key,
-                "category": await repo.category_key(uow.session, found.category_id),
-                "season": sport.season_of(found.event_date),
-            }
-        )
+    ranking_keys = await _ranking_keys(uow, sport, found, created.performance is not None)
     payload = {
         "result_id": str(created.id),
         "competition_event_id": str(found.id),
@@ -225,8 +229,120 @@ async def publish_result(
     return created
 
 
+async def correct_result(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    result_id: UUID,
+    correction: ResultCorrection,
+    actor: Actor,
+) -> Result:
+    """Publish ``correction`` as a new result that supersedes the old one (CLAUDE.md invariant:
+    published results are immutable). Records ``result.corrected.v1``."""
+    old = await _published(uow, result_id)
+    found = await repo.get_event(uow.session, old.event_id)
+    if found is None:  # the foreign key makes this impossible
+        raise EventNotFoundError(f"no event {old.event_id}")
+    sport = plugins.sport(found.sport_key)
+    check_rank(correction.rank)
+    issues = sport.validate(correction.payload, old.schema_version, found.discipline_key)
+    if issues:
+        raise InvalidResultError(issues)
+    source_document_id = (
+        old.source_document_id
+        if correction.source_url is None
+        else await repo.source_document_for_url(uow.session, correction.source_url)
+    )
+    if (correction.rank, correction.payload, source_document_id) == (
+        old.rank,
+        old.payload,
+        old.source_document_id,
+    ):
+        raise InvalidResultError(
+            [ValidationIssue("", "a correction must change the rank, the payload or the source")]
+        )
+    corrected = Result(
+        id=new_id(),
+        event_id=old.event_id,
+        athlete_id=old.athlete_id,
+        rank=correction.rank,
+        payload=correction.payload,
+        schema_version=old.schema_version,
+        performance=sport.performance(correction.payload, old.schema_version),
+        status=ResultStatus.PUBLISHED,
+        supersedes_id=old.id,
+        source_document_id=source_document_id,
+        published_by=actor.id,
+        published_at=datetime.now(UTC),
+    )
+    await repo.set_result_status(uow.session, old.id, ResultStatus.SUPERSEDED)
+    await repo.insert_result(uow.session, corrected)
+    had_performance = old.performance is not None or corrected.performance is not None
+    payload = {
+        "old_result_id": str(old.id),
+        "new_result_id": str(corrected.id),
+        "athlete_ids": [str(corrected.athlete_id)],
+        "ranking_keys": await _ranking_keys(uow, sport, found, had_performance),
+    }
+    await uow.record_event(new_event(RESULT_CORRECTED, payload, actor), aggregate_id=corrected.id)
+    return corrected
+
+
+async def retract_result(
+    uow: UnitOfWork, plugins: PluginRegistry, result_id: UUID, reason: str, actor: Actor
+) -> Result:
+    """Withdraw a published result for good, with the reason. Records ``result.retracted.v1``."""
+    reason = " ".join(reason.split())
+    if not reason:
+        raise InvalidResultError([ValidationIssue("/reason", "say why the result is retracted")])
+    old = await _published(uow, result_id)
+    found = await repo.get_event(uow.session, old.event_id)
+    if found is None:  # the foreign key makes this impossible
+        raise EventNotFoundError(f"no event {old.event_id}")
+    await repo.set_result_status(
+        uow.session, old.id, ResultStatus.RETRACTED, retraction_reason=reason
+    )
+    payload = {
+        "result_id": str(old.id),
+        "athlete_ids": [str(old.athlete_id)],
+        "ranking_keys": await _ranking_keys(
+            uow, plugins.sport(found.sport_key), found, old.performance is not None
+        ),
+        "reason": reason,
+    }
+    await uow.record_event(new_event(RESULT_RETRACTED, payload, actor), aggregate_id=old.id)
+    return replace(old, status=ResultStatus.RETRACTED, retraction_reason=reason)
+
+
 async def get_result(uow: UnitOfWork, result_id: UUID) -> Result | None:
     return await repo.get_result(uow.session, result_id)
+
+
+async def _published(uow: UnitOfWork, result_id: UUID) -> Result:
+    """The result, locked for this transaction; only a published one can change state."""
+    found = await repo.get_result(uow.session, result_id, for_update=True)
+    if found is None:
+        raise ResultNotFoundError(f"no result {result_id}")
+    if found.status is not ResultStatus.PUBLISHED:
+        raise ResultNotPublishedError(
+            f"result {result_id} is {found.status.value}: only a published result can change"
+        )
+    return found
+
+
+async def _ranking_keys(
+    uow: UnitOfWork, sport: SportPlugin, found: Event, has_performance: bool
+) -> list[dict[str, Any]]:
+    """The rankings a result in ``found`` can change; none when it has no performance (DNF)."""
+    if not has_performance:
+        return []
+    return [
+        {
+            "sport": found.sport_key,
+            "discipline": found.discipline_key,
+            "category": await repo.category_key(uow.session, found.category_id),
+            "season": sport.season_of(found.event_date),
+        }
+    ]
 
 
 async def ranking_inputs(

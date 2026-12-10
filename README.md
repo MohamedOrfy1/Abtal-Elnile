@@ -142,7 +142,7 @@ Business modules live in `app/src/abtal/modules/`. Each has four layers, `api` �
   - Each rebuild logs `lag_s`, the time from the event to the rebuilt read model (FR-10 asks for under 60 seconds). Public reads (`/v1/rankings`, `/v1/records`) arrive with the public API.
 - **Results** (competitions module) never change once published: a trigger refuses any edit to what a result says, and its status only moves on to superseded or retracted.
 
-Changes other modules care about record their event in the same transaction: `athlete.updated.v1`, `competition.updated.v1`, `result.published.v1`, `ingestion.batch_uploaded.v1`, `ingestion.batch_completed.v1`. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
+Changes other modules care about record their event in the same transaction: `athlete.updated.v1`, `competition.updated.v1`, `result.published.v1`, `result.corrected.v1`, `result.retracted.v1`, `ingestion.batch_uploaded.v1`, `ingestion.batch_completed.v1`. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
 
 ### Curation API (`/curation/v1`)
 
@@ -158,10 +158,14 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `POST /staged-results/{id}/verify` | editor | Never the person who uploaded it |
 | `POST /staged-results/{id}/reject` | editor | `{"reason": …}` |
 | `POST /publications` | editor | `{"staged_result_ids": […]}`; the answer lists each one's outcome |
+| `POST /results/{id}/corrections` | editor | `{"rank", "payload", "reason"}` (and optionally a new `source_url`): publishes the corrected result, which supersedes this one; `201` |
+| `POST /results/{id}/retraction` | editor | `{"reason": …}`: withdraws the result for good |
 
 Locally, get a token with the dev client: `curl -d grant_type=password -d client_id=abtal-dev -d username=curator -d password=curator http://localhost:8080/realms/abtal/protocol/openid-connect/token`. The CSV columns are in the API contracts doc; each sport's own columns come from its plug-in's CSV mapping.
 
-Not in the first slice yet: matches and team entries (relays), corrections, retractions, merges, the `Idempotency-Key` header, uploaded source files, and the HTMX console.
+Corrections and retractions (build step 10) work on published results only. A correction is the whole corrected result, rank and payload, checked by the plug-in again and published as a new result whose `supersedes_id` points at the old one; the old one becomes `superseded` and never changes. A retraction keeps its reason on the result. Both are editor-only, audited, and announced as `result.corrected.v1` or `result.retracted.v1`, which the rankings and records consumers already rebuild from.
+
+Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` header, uploaded source files, and the HTMX console (build step 12).
 
 ## Plug-ins (the sports kernel)
 
