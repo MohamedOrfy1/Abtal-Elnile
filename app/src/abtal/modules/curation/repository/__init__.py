@@ -106,6 +106,8 @@ staged_result = Table(
     Column("verified_by", Text),
     Column("rejection_reason", Text),
     Column("result_id", Uuid, ForeignKey("result.id")),
+    # The stored page an adapter read the row from (competitions' source_document).
+    Column("source_document_id", Uuid, ForeignKey("source_document.id")),
     *timestamps(),
     CheckConstraint(
         "match_status IN ('unmatched', 'suggested', 'confirmed', 'new')", name="match_status"
@@ -276,6 +278,7 @@ def _staged_values(item: StagedResult) -> dict[str, Any]:
         "verified_by": item.verified_by,
         "rejection_reason": item.rejection_reason,
         "result_id": item.result_id,
+        "source_document_id": item.source_document_id,
     }
 
 
@@ -313,6 +316,7 @@ def _staged(row: RowMapping, candidates: tuple[Candidate, ...] = ()) -> StagedRe
         rejection_reason=row["rejection_reason"],
         result_id=row["result_id"],
         candidates=candidates,
+        source_document_id=row["source_document_id"],
     )
 
 

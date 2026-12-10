@@ -40,6 +40,7 @@ from abtal.modules.competitions.domain import (
     Result,
     ResultStatus,
     Round,
+    SourceSnapshot,
 )
 from abtal.platform.db import metadata, timestamps
 from abtal.platform.ids import new_id
@@ -152,6 +153,13 @@ source_document = Table(
     CheckConstraint("kind = 'url' OR r2_key IS NOT NULL", name="file_has_r2_key"),
     # One row per page: every result found on it points at the same document.
     Index("uq_source_document_url", "url", unique=True, postgresql_where=text("kind = 'url'")),
+    # One row per stored copy: the key names the content, so an unchanged page is one document.
+    Index(
+        "uq_source_document_r2_key",
+        "r2_key",
+        unique=True,
+        postgresql_where=text("kind = 'snapshot'"),
+    ),
 )
 
 result = Table(
@@ -440,6 +448,31 @@ async def source_document_for_url(session: AsyncSession, url: str) -> UUID:
         await session.execute(
             select(source_document.c.id).where(
                 source_document.c.kind == "url", source_document.c.url == url
+            )
+        )
+    ).scalar_one()
+    return found
+
+
+async def snapshot_document(session: AsyncSession, snapshot: SourceSnapshot) -> UUID:
+    """The document row for this stored copy, created on first use."""
+    await session.execute(
+        insert(source_document)
+        .values(
+            id=new_id(),
+            kind="snapshot",
+            url=snapshot.url,
+            r2_key=snapshot.storage_key,
+            content_hash=snapshot.content_hash,
+            fetched_at=snapshot.fetched_at,
+        )
+        .on_conflict_do_nothing(index_elements=["r2_key"], index_where=text("kind = 'snapshot'"))
+    )
+    found: UUID = (
+        await session.execute(
+            select(source_document.c.id).where(
+                source_document.c.kind == "snapshot",
+                source_document.c.r2_key == snapshot.storage_key,
             )
         )
     ).scalar_one()

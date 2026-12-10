@@ -22,17 +22,27 @@ from abtal.modules.curation.domain import (
     ReviewStatus,
     SelfVerificationError,
     StagedResult,
+    adapter_subject,
     check_can_match,
     check_can_publish,
     check_can_reject,
     check_can_verify,
     compare_birth_dates,
     draft_rows,
+    draft_source_item,
     external_key,
     match_score,
     read_csv,
+    source_item_problem,
 )
-from abtal.sports.contracts import CompetitionLevel, ValidationIssue
+from abtal.sports.contracts import (
+    AthleteIn,
+    CompetitionLevel,
+    EventIn,
+    StagedMatchIn,
+    StagedResultIn,
+    ValidationIssue,
+)
 from abtal.sports.registry import load_registry
 
 pytestmark = pytest.mark.unit
@@ -160,6 +170,111 @@ def test_an_uploaded_source_file_is_not_supported_yet() -> None:
             "/source_url", "uploaded source files are not supported yet: give the source_url"
         ),
     )
+
+
+# ---------------------------------------------------------------- items from a source adapter
+
+PERMALINK = "https://en.wikipedia.org/w/index.php?title=2025%E2%80%9326_PSA_Squash_Tour&oldid=1"
+ASAL = AthleteIn(name_en="Mostafa  Asal", nation="EGY", external_id="enwiki:Mostafa_Asal")
+HONG_KONG = EventIn(
+    "Milwaukee Hong Kong Open",
+    date(2025, 12, 7),
+    "singles",
+    "senior_men",
+    city="Hong Kong",
+    country="China",
+    competition_level=CompetitionLevel.WORLD,
+    round=EventRound.DRAW,
+)
+WON = StagedResultIn(
+    "wikipedia_squash:2025-12-07:Hong_Kong_Open_(squash):senior_men:Mostafa_Asal",
+    PERMALINK,
+    HONG_KONG,
+    ASAL,
+    1,
+    {"placement_round": "W"},
+    1,
+)
+
+
+def test_a_good_source_item_becomes_a_clean_draft() -> None:
+    draft = draft_source_item(3, WON, SQUASH)
+
+    assert draft.issues == ()
+    assert (draft.row_number, draft.source_ref, draft.source_url) == (
+        3,
+        WON.external_key,
+        PERMALINK,
+    )
+    assert (draft.competition_level, draft.round) == (CompetitionLevel.WORLD, EventRound.DRAW)
+    assert (draft.discipline_key, draft.category_key, draft.event_date) == (
+        "singles",
+        "senior_men",
+        date(2025, 12, 7),
+    )
+    assert draft.athlete == AthleteFields(name_en="Mostafa Asal", external_id="enwiki:Mostafa_Asal")
+
+
+def test_every_problem_in_a_source_item_is_listed() -> None:
+    broken = replace(
+        WON,
+        source_url="en.wikipedia.org/wiki/X",
+        event=replace(HONG_KONG, competition_name_en="  ", category="doubles"),
+        athlete=AthleteIn(nation="EGY", external_id="Mostafa Asal"),
+        rank=0,
+        payload={"placement_round": "R128"},
+    )
+
+    pointers = {issue.pointer for issue in draft_source_item(1, broken, SQUASH).issues}
+
+    assert pointers == {
+        "/source_url",
+        "/competition_name_en",
+        "/category",
+        "/athlete_external_id",
+        "/athlete_name_en",
+        "/rank",
+        "/payload/placement_round",
+    }
+
+
+def test_an_unknown_discipline_still_gets_the_schema_checked() -> None:
+    odd = replace(WON, event=replace(HONG_KONG, discipline="doubles"), payload={})
+
+    pointers = {issue.pointer for issue in draft_source_item(1, odd, SQUASH).issues}
+
+    assert pointers == {"/discipline", "/payload"}
+
+
+def test_an_unknown_schema_version_is_a_problem() -> None:
+    odd = replace(WON, event=replace(HONG_KONG, discipline="doubles"), schema_version=9)
+
+    issues = draft_source_item(1, odd, SQUASH).issues
+
+    assert ValidationIssue("/payload", "unknown schema version 9") in issues
+
+
+def test_items_that_can_never_be_staged() -> None:
+    match = StagedMatchIn(
+        "wikipedia_squash:m1", PERMALINK, HONG_KONG, "F", 1, (ASAL, ASAL), 1, {}, 1
+    )
+    foreign = replace(WON, athlete=replace(ASAL, nation="NZL"))
+    stray = replace(WON, external_key="csv:squash:r1")
+
+    assert source_item_problem("wikipedia_squash", WON) is None
+    assert source_item_problem("wikipedia_squash", match) == ValidationIssue(
+        "", "matches are not staged yet: they arrive with head-to-heads"
+    )
+    problem = source_item_problem("wikipedia_squash", foreign)
+    assert problem is not None
+    assert problem.pointer == "/athlete/nation"
+    problem = source_item_problem("wikipedia_squash", stray)
+    assert problem is not None
+    assert problem.pointer == "/external_key"
+
+
+def test_an_adapter_enters_rows_under_its_own_name() -> None:
+    assert adapter_subject("wikipedia_squash") == "adapter:wikipedia_squash"
 
 
 # ---------------------------------------------------------------- matching
