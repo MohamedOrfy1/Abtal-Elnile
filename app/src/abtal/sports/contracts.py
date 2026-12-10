@@ -4,8 +4,9 @@ Plug-ins receive plain data and return plain data. They get no database session 
 client, except ``SourcePlugin.fetch``, which is handed the runner's rate-limited client. So a
 plug-in needs nothing but this module: frozen dataclasses for the data, protocols for the plug-ins.
 
-Version 1 is shaped by squash and swimming (build step 6) and frozen once weightlifting and
-pentathlon are built against it. After that, a breaking change means version 2.
+Version 1 is shaped by squash and swimming (build step 6) and the first source (build step 11),
+and frozen once weightlifting and pentathlon are built against it. After that, a breaking change
+means version 2.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -56,6 +57,13 @@ class CompetitionLevel(StrEnum):
     NATIONAL = "national"
     CONTINENTAL = "continental"
     WORLD = "world"
+
+
+class EventRound(StrEnum):
+    HEAT = "heat"
+    SEMI = "semi"
+    FINAL = "final"
+    DRAW = "draw"  # a whole knockout draw, as in squash: placements, not a race
 
 
 class Gender(StrEnum):
@@ -174,9 +182,11 @@ class AthleteIn:
     name_en: str | None = None
     name_ar: str | None = None
     birth_date: date | None = None
-    nation: str | None = None
+    nation: str | None = None  # IOC code, "EGY": sources stage Egyptian athletes only
     club: str | None = None
-    external_id: str | None = None  # e.g. a UIPM licence number
+    external_id: str | None = (
+        None  # "<id source>:<id>", e.g. "uipm:EGY-0042", "enwiki:Mostafa_Asal"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,10 +198,15 @@ class EventIn:
     competition_name_ar: str | None = None
     city: str | None = None
     country: str | None = None
+    competition_level: CompetitionLevel = CompetitionLevel.NATIONAL
+    round: EventRound = EventRound.FINAL
 
 
 @dataclass(frozen=True, slots=True)
 class StagedResultIn:
+    """One result as a source gives it, for an athlete representing Egypt (``athlete.nation``
+    "EGY"): the platform is about Egyptian athletes, so a source leaves everyone else out."""
+
     external_key: str  # "<source key>:<the source's own id>", unique across all sources
     source_url: str
     event: EventIn
@@ -277,7 +292,9 @@ class SourcePlugin(Protocol):
     @property
     def rate_limit(self) -> RateLimit: ...
 
-    def plan(self, since: date) -> Iterable[FetchTask]: ...
+    def plan(self, since: date, until: date) -> Iterable[FetchTask]:
+        """The pages holding results from ``since`` to ``until`` (both included). Depends on the
+        dates alone, never on today's date, so a run can be repeated and tested."""
 
     def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument:
         """The only place a plug-in touches the network, and only through ``http``."""
