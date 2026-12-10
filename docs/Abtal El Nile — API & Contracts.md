@@ -53,6 +53,7 @@ Used by the HTMX curator console, scripts and integration tests. Editors can do 
 | `GET /curation/v1/batches/{id}` | curator | Batch status: staged, failed rows, progress |
 | `POST /curation/v1/adapters/{source}/runs` | curator | Starts an adapter run now (a Kubernetes Job from the CronJob template); `?since=` limits the window |
 | `GET /curation/v1/staged-results` | curator | Review queue, filter by `batch`, `review_status`, `match_status`, `sport` |
+| `GET /curation/v1/staged-results/{id}` | curator | One staged result with its match candidates |
 | `PATCH /curation/v1/staged-results/{id}` | curator | Fixes payload or event details; re-validates against the sport schema |
 | `POST /curation/v1/staged-results/{id}/match` | curator | Confirms an athlete (`athlete_id`) or creates a new one (`new_athlete`) |
 | `POST /curation/v1/staged-results/{id}/verify` | editor | Marks verified; refused with `403` if the caller entered it |
@@ -208,18 +209,20 @@ The plug-in also checks rules JSON Schema cannot express, for example that the d
 
 ## CSV import format
 
-One file per sport, UTF-8, comma-separated, with a header row. Common columns come first; sport columns follow, named after the payload fields with dots for nesting. The import returns a row-by-row report and stages nothing until the curator confirms.
+One file per sport, UTF-8, comma-separated, with a header row. Common columns come first; sport columns follow, named after the payload fields with dots for nesting. The upload answers at once; the worker then stages every row, with its problems and suggested athlete matches, and the batch shows a row-by-row report. Nothing reaches `result` until a curator matches the athlete, another editor verifies and an editor publishes.
 
 | Column | Required | Example | Notes |
 | --- | --- | --- | --- |
 | `source_ref` | yes | `fed-2026-nats-row-17` | Unique per source; makes re-uploads idempotent |
 | `source_url` | one of the two | `https://…/results.pdf` | Where the curator found the result |
-| `source_file` | one of the two | `nationals-2026.pdf` | Uploaded alongside the CSV |
-| `competition_name_en`, `competition_name_ar` | yes | `National Championships 2026` | Matched to an existing competition or created |
+| `source_file` | one of the two | `nationals-2026.pdf` | Uploaded alongside the CSV. Not supported yet (needs object storage): rows with only a `source_file` are staged with a problem |
+| `competition_name_en`, `competition_name_ar` | English yes, Arabic no | `National Championships 2026` | Matched by sport and English name (any case or spacing) to an existing competition, or created on publish |
+| `competition_level` | no | `national` | `local`, `national` (default), `continental` or `world`; used when the competition is created |
+| `round` | no | `final` | `heat`, `semi`, `final` (default) or `draw` (a whole knockout draw, as in squash) |
 | `event_date` | yes | `2026-10-14` |  |
 | `discipline`, `category` | yes | `individual`, `senior_women` | Keys from `/v1/sports` |
 | `athlete_name_en`, `athlete_name_ar` | at least one | `Mariam Adel` | Used for matching |
-| `athlete_birth_date`, `athlete_club`, `athlete_external_id` | no | `2003-05-02` | Improve the match score |
+| `athlete_birth_date`, `athlete_club`, `athlete_external_id` | no | `2003-05-02` | Improve the match score. `athlete_external_id` is `<source>:<id>` (`uipm:EGY-0042`); one already linked confirms the athlete |
 | `rank` | yes | `1` |  |
 | sport columns | per schema | `fencing.points`, `swimming.time_ms`, `total_points` | Validated against the sport's current schema version |
 
