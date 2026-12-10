@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/squash/result/1",
+  "title": "Squash result: where a player finished in a draw",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["placement_round"],
+  "properties": {
+    "placement_round": {
+      "description": "W won the draw; F lost the final; SF lost a semi-final; QF a quarter-final; R16, R32, R64 lost in that round.",
+      "enum": ["W", "F", "SF", "QF", "R16", "R32", "R64"]
+    },
+    "matches_won": {
+      "description": "Matches won in the draw, walkovers included.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    }
+  }
+}
