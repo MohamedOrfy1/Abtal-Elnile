@@ -1,0 +1,254 @@
+"""The curation API over HTTP (real Postgres, tokens from a test issuer): sign-in, the slice from
+upload to publication, and the problems a client sees when a rule says no."""
+
+from collections.abc import AsyncIterator
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
+
+from abtal.app import create_app
+from abtal.modules.competitions import service as competitions
+from abtal.modules.curation import service as curation
+from abtal.platform.db import Database
+from abtal.platform.http.problems import PROBLEM_JSON, PROBLEM_TYPE_BASE
+from abtal.platform.settings import Settings
+from abtal.platform.unit_of_work import unit_of_work
+from abtal.sports.registry import PluginRegistry, load_registry
+from tests.tokens import TestIssuer
+
+pytestmark = [pytest.mark.integration, pytest.mark.anyio]
+
+KEYCLOAK = TestIssuer()
+CURATOR = KEYCLOAK.token("kc-curator", ["curator"])
+EDITOR = KEYCLOAK.token("kc-editor", ["editor", "curator"])
+OTHER_EDITOR = KEYCLOAK.token("kc-editor-2", ["editor", "curator"])
+
+HEADER = (
+    "source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
+    "athlete_name_en,placement_round"
+)
+ROW = "r{n},https://egsquash.example/nats,National Championships 2026,2026-10-14,singles,senior_women,{n},Player {n},QF"  # noqa: E501
+
+
+def csv(*numbers: int) -> bytes:
+    return "\n".join([HEADER, *(ROW.format(n=n) for n in numbers)]).encode()
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def plugins() -> PluginRegistry:
+    return load_registry()
+
+
+@pytest.fixture
+async def client(
+    db: Database, postgres_url: str, plugins: PluginRegistry, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[TestClient]:
+    async with unit_of_work(db) as uow:
+        await competitions.sync_catalog(uow, plugins)
+    monkeypatch.setenv("ABTAL_DATABASE_URL", postgres_url)
+    app = create_app(Settings(), plugins=plugins, token_verifier=KEYCLOAK.verifier())
+    with TestClient(app) as http:
+        yield http
+
+
+def upload(
+    client: TestClient, content: bytes, token: str = CURATOR, sport: str = "squash"
+) -> Response:
+    return client.post(
+        "/curation/v1/batches",
+        data={"sport": sport},
+        files={"file": ("nationals.csv", content, "text/csv")},
+        headers=auth(token),
+    )
+
+
+async def uploaded_and_staged(
+    client: TestClient, db: Database, plugins: PluginRegistry, *numbers: int, token: str = CURATOR
+) -> list[dict[str, Any]]:
+    batch_id = upload(client, csv(*numbers), token).json()["id"]
+    async with unit_of_work(db) as uow:  # what the worker does when the upload event arrives
+        await curation.stage_batch(uow, plugins, UUID(batch_id))
+    page = client.get(f"/curation/v1/staged-results?batch={batch_id}", headers=auth(CURATOR))
+    items: list[dict[str, Any]] = page.json()["items"]
+    return items
+
+
+def new_athlete(client: TestClient, staged_id: str, token: str = CURATOR) -> Response:
+    body = {"new_athlete": {"given_name_en": "Salma", "family_name_en": "Nabil", "gender": "f"}}
+    return client.post(
+        f"/curation/v1/staged-results/{staged_id}/match", json=body, headers=auth(token)
+    )
+
+
+def assert_problem(response: Response, status: int, slug: str) -> dict[str, Any]:
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"] == PROBLEM_JSON
+    problem: dict[str, Any] = response.json()
+    assert problem["type"] == PROBLEM_TYPE_BASE + slug
+    assert problem["trace_id"]
+    return problem
+
+
+# ---------------------------------------------------------------- sign-in
+
+
+async def test_curation_needs_a_token(client: TestClient) -> None:
+    response = client.get("/curation/v1/staged-results")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == 'Bearer realm="abtal"'
+    assert response.headers["content-type"] == PROBLEM_JSON
+
+
+async def test_a_bad_token_is_refused_with_the_reason(client: TestClient) -> None:
+    expired = KEYCLOAK.token("kc-curator", lifetime_s=-120)
+
+    response = client.get("/curation/v1/staged-results", headers=auth(expired))
+
+    assert response.status_code == 401
+    assert 'error="invalid_token"' in response.headers["www-authenticate"]
+    assert "expired" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------- the slice
+
+
+async def test_upload_review_and_publish_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    accepted = upload(client, csv(1))
+    assert accepted.status_code == 202
+    assert accepted.json()["status"] == "received"
+
+    [row] = await uploaded_and_staged(client, db, plugins, 2)
+    batch = client.get(f"/curation/v1/batches/{row['batch_id']}", headers=auth(CURATOR)).json()
+    matched = new_athlete(client, row["id"])
+    verified = client.post(f"/curation/v1/staged-results/{row['id']}/verify", headers=auth(EDITOR))
+    published = client.post(
+        "/curation/v1/publications", json={"staged_result_ids": [row["id"]]}, headers=auth(EDITOR)
+    )
+    final = client.get(f"/curation/v1/staged-results/{row['id']}", headers=auth(CURATOR)).json()
+
+    assert (batch["status"], batch["rows"], batch["staged"]) == ("staged", 1, 1)
+    assert (row["match_status"], row["review_status"]) == ("unmatched", "pending")
+    assert matched.json()["match_status"] == "new"
+    assert verified.json()["verified_by"] == "kc-editor"
+    assert published.status_code == 200
+    body = published.json()
+    assert (body["published"], body["failed"]) == (1, 0)
+    assert (final["review_status"], final["result_id"]) == (
+        "published",
+        body["items"][0]["result_id"],
+    )
+
+
+async def test_the_review_queue_pages_with_a_cursor(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    await uploaded_and_staged(client, db, plugins, 1, 2, 3)
+
+    first = client.get("/curation/v1/staged-results?limit=2", headers=auth(CURATOR)).json()
+    second = client.get(
+        f"/curation/v1/staged-results?limit=2&cursor={first['next_cursor']}", headers=auth(CURATOR)
+    ).json()
+
+    assert [i["external_key"] for i in first["items"] + second["items"]] == [
+        "csv:squash:r1",
+        "csv:squash:r2",
+        "csv:squash:r3",
+    ]
+    assert second["next_cursor"] is None
+
+
+# ---------------------------------------------------------------- problems
+
+
+async def test_verifying_your_own_entry_is_the_documented_problem(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1, token=EDITOR)
+    new_athlete(client, row["id"], EDITOR)
+
+    response = client.post(f"/curation/v1/staged-results/{row['id']}/verify", headers=auth(EDITOR))
+
+    problem = assert_problem(response, 403, "self-verification")
+    assert problem["title"] == "You cannot verify a result you entered"
+    assert problem["detail"].endswith("Another editor must verify it.")
+    assert problem["instance"] == f"/curation/v1/staged-results/{row['id']}/verify"
+
+
+async def test_curators_cannot_publish(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    response = client.post(
+        "/curation/v1/publications", json={"staged_result_ids": [row["id"]]}, headers=auth(CURATOR)
+    )
+
+    assert_problem(response, 403, "role-required")
+
+
+@pytest.mark.parametrize(
+    ("content", "sport"),
+    [(b"source_ref,rank\nr1,1", "squash"), (csv(1), "chess")],
+)
+async def test_unusable_uploads_are_problems(
+    client: TestClient, content: bytes, sport: str
+) -> None:
+    assert_problem(upload(client, content, sport=sport), 422, "invalid-input")
+
+
+async def test_a_row_not_ready_for_verification_is_a_conflict(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    response = client.post(f"/curation/v1/staged-results/{row['id']}/verify", headers=auth(EDITOR))
+
+    assert_problem(response, 409, "not-ready")
+
+
+async def test_a_publication_lists_what_failed_and_why(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    body = client.post(
+        "/curation/v1/publications", json={"staged_result_ids": [row["id"]]}, headers=auth(EDITOR)
+    ).json()
+
+    assert (body["published"], body["failed"]) == (0, 1)
+    [item] = body["items"]
+    assert (item["status"], item["problem"]["type"], item["problem"]["status"]) == (
+        "failed",
+        PROBLEM_TYPE_BASE + "invalid-transition",
+        409,
+    )
+
+
+async def test_matching_takes_an_athlete_or_new_details_not_both(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    response = client.post(
+        f"/curation/v1/staged-results/{row['id']}/match", json={}, headers=auth(CURATOR)
+    )
+
+    assert response.status_code == 422
+
+
+async def test_an_unknown_staged_result_is_not_found(client: TestClient) -> None:
+    response = client.get(
+        "/curation/v1/staged-results/0193f1c4-0000-7000-8000-000000000001", headers=auth(CURATOR)
+    )
+
+    assert_problem(response, 404, "not-found")

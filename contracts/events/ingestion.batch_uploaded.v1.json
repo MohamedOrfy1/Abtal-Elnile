@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/contracts/events/ingestion.batch_uploaded.v1",
+  "title": "ingestion.batch_uploaded.v1: a CSV was uploaded and waits for the worker to stage its rows",
+  "description": "The whole message on abtal.events, routed by event_type. Consumers ignore fields they don't know, so producers may add fields without a new version.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "actor",
+    "trace_context",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "const": "ingestion.batch_uploaded.v1"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "system"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "trace_context": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "batch_id",
+        "source_key",
+        "sport_key"
+      ],
+      "properties": {
+        "batch_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "source_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sport_key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

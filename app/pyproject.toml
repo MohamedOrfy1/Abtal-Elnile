@@ -15,6 +15,8 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
     "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
+    "python-multipart>=0.0.34",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
     "uuid6>=2025.0.1",
@@ -249,6 +251,9 @@ source_modules = ["abtal.platform", "abtal.sports"]
 forbidden_modules = ["abtal.modules"]
 
 [[tool.importlinter.contracts]]
+# Direct imports only (approved in build step 8): calling another module's service is the
+# rule (CLAUDE.md), and every service imports its own domain, so also forbidding indirect
+# imports would forbid every call between modules.
 name = "athletes does not reach into other modules' internals"
 type = "forbidden"
 source_modules = ["abtal.modules.athletes"]
@@ -259,6 +264,7 @@ forbidden_modules = [
     "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
     "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
 ]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "competitions does not reach into other modules' internals"
@@ -271,6 +277,7 @@ forbidden_modules = [
     "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
     "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
 ]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "curation does not reach into other modules' internals"
@@ -283,6 +290,7 @@ forbidden_modules = [
     "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
     "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
 ]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "rankings does not reach into other modules' internals"
@@ -295,6 +303,7 @@ forbidden_modules = [
     "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
     "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
 ]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "search does not reach into other modules' internals"
@@ -307,6 +316,7 @@ forbidden_modules = [
     "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
     "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
 ]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "public_api does not reach into other modules' internals"
@@ -319,3 +329,4 @@ forbidden_modules = [
     "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
     "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
 ]
+allow_indirect_imports = true
