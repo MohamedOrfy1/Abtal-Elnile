@@ -407,6 +407,76 @@ def _publishable(staged: StagedResult) -> tuple[str, date, str, str, UUID, str]:
     return name_en, event_date, discipline, category, athlete_id, source_url
 
 
+# ---------------------------------------------------------------- corrections and retractions
+
+
+async def correct_result(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    result_id: UUID,
+    *,
+    correction: competitions.ResultCorrection,
+    reason: str,
+    principal: Principal,
+) -> competitions.Result:
+    """An editor publishes a corrected result in place of a published one (US-15); the old one is
+    kept as superseded, and rankings and records follow through ``result.corrected.v1``."""
+    actor = _require(principal, Role.EDITOR)
+    reason = _reason(reason, "say why the result is corrected")
+    corrected = await competitions.correct_result(uow, plugins, result_id, correction, actor)
+    old = await competitions.get_result(uow, result_id)
+    await _audit(
+        uow,
+        actor=actor,
+        action="result.corrected",
+        entity_type="result",
+        entity_id=result_id,
+        before={
+            "status": "published",
+            "rank": old.rank if old else None,
+            "payload": old.payload if old else None,
+        },
+        after={
+            "status": "superseded",
+            "superseded_by": str(corrected.id),
+            "rank": corrected.rank,
+            "payload": corrected.payload,
+            "reason": reason,
+        },
+    )
+    return corrected
+
+
+async def retract_result(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    result_id: UUID,
+    reason: str,
+    principal: Principal,
+) -> competitions.Result:
+    """An editor withdraws a published result for good, saying why."""
+    actor = _require(principal, Role.EDITOR)
+    reason = _reason(reason, "say why the result is retracted")
+    retracted = await competitions.retract_result(uow, plugins, result_id, reason, actor)
+    await _audit(
+        uow,
+        actor=actor,
+        action="result.retracted",
+        entity_type="result",
+        entity_id=result_id,
+        before={"status": "published"},
+        after={"status": "retracted", "reason": reason},
+    )
+    return retracted
+
+
+def _reason(reason: str, missing: str) -> str:
+    cleaned = " ".join(reason.split())
+    if not cleaned:
+        raise InvalidInputError("reason", missing)
+    return cleaned
+
+
 # ---------------------------------------------------------------- reading
 
 
