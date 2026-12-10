@@ -8,7 +8,8 @@ predictable name, so migrations can refer to them.
 from typing import Self
 
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from sqlalchemy import MetaData, text
+from sqlalchemy import Column, DateTime, MetaData, func, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from abtal.platform.settings import Settings
@@ -23,6 +24,25 @@ NAMING_CONVENTION = {
 }
 
 metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+UNIQUE_VIOLATION = "23505"
+EXCLUSION_VIOLATION = "23P01"
+
+
+def timestamps() -> list[Column[object]]:
+    """``created_at`` and ``updated_at`` (domain model: every table has both)."""
+    return [
+        Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+        Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    ]
+
+
+def violates(error: DBAPIError, sqlstate: str, constraint: str | None = None) -> bool:
+    """Whether ``error`` is Postgres refusing a row for ``sqlstate`` (and that constraint)."""
+    original = error.orig
+    if getattr(original, "sqlstate", None) != sqlstate:
+        return False
+    return constraint is None or constraint in str(original)
 
 
 class Database:
