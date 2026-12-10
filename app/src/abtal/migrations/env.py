@@ -11,6 +11,7 @@ from sqlalchemy.pool import NullPool
 from abtal.modules.athletes import repository as athletes  # noqa: F401
 from abtal.modules.competitions import repository as competitions  # noqa: F401
 from abtal.modules.curation import repository as curation  # noqa: F401
+from abtal.modules.rankings import repository as rankings  # noqa: F401
 from abtal.platform import inbox, outbox  # noqa: F401
 from abtal.platform.db import metadata
 from abtal.platform.settings import Settings
