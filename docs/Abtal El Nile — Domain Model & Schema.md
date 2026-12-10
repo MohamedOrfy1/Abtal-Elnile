@@ -58,17 +58,17 @@ All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `cre
 | `athlete_alias` | `athlete_id`, `name`, `lang` (ar, en), `normalized`, `kind` (spelling, transliteration, source) | Unique on (`athlete_id`, `normalized`); trigram index on `normalized` for matching |
 | `athlete_external_id` | `athlete_id`, `source_key`, `external_id` | Unique on (`source_key`, `external_id`): a UIPM licence number maps to exactly one athlete |
 | `organization` | `id`, `type` (club, national\_team, federation), `name_ar`, `name_en`, `country` |  |
-| `affiliation` | `athlete_id`, `organization_id`, `sport_key`, `valid_from`, `valid_to` | Date ranges may not overlap per athlete, sport and organization type (exclusion constraint) |
+| `affiliation` | `athlete_id`, `organization_id`, `organization_type`, `sport_key`, `valid_from`, `valid_to` | Date ranges may not overlap per athlete, sport and organization type (exclusion constraint). `organization_type` is a copy kept honest by a composite foreign key to (`organization.id`, `organization.type`), because the constraint can only use the row's own columns |
 
 **Sports and competitions modules**
 
 | Table | Key columns | Constraints and notes |
 | --- | --- | --- |
-| `sport` | `key`, `name_ar`, `name_en`, `plugin_version` | Synced from the plug-in registry at startup; never edited by hand |
+| `sport` | `key`, `name_ar`, `name_en`, `plugin_version` | Synced from the plug-in registry by `abtal migrate`, which runs before each deploy; never edited by hand |
 | `discipline` | `sport_key`, `key`, `name_ar`, `name_en` | For example swimming `100_free_lcm`, pentathlon `individual` |
-| `category` | `id`, `sport_key`, `gender`, `age_group`, `weight_class` | `weight_class` only where the sport uses it |
+| `category` | `id`, `sport_key`, `key`, `name_ar`, `name_en`, `gender`, `age_group`, `weight_class` | Unique on (`sport_key`, `key`), the plug-in's key, so a re-sync keeps the `id`; `weight_class` only where the sport uses it |
 | `competition` | `id`, `sport_key`, `name_ar`, `name_en`, `level` (local, national, continental, world), `start_date`, `end_date`, `city`, `country` |  |
-| `event` | `id`, `competition_id`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches |
+| `event` | `id`, `competition_id`, `sport_key`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches. `sport_key` lets composite foreign keys hold the competition, discipline and category to one sport |
 | `team_entry` and `team_entry_member` | `id`, `event_id`, `organization_id`; members: `athlete_id`, `leg_order` | Relays in swimming and pentathlon |
 | `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance`, `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable |
 | `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one |
@@ -160,7 +160,7 @@ class SourcePlugin(Protocol):
 
 ## Events
 
-Events are facts in the past tense, versioned in their name, and carry IDs rather than whole objects; consumers read current state from Postgres. Every event has the same envelope: `event_id`, `event_type`, `occurred_at`, `actor`, `trace_context`, `payload`.
+Events are facts in the past tense, versioned in their name, and carry IDs rather than whole objects; consumers read current state from Postgres. Every event has the same envelope: `event_id`, `event_type`, `occurred_at`, `actor`, `trace_context`, `payload`. Each event type has a JSON Schema in `contracts/events/`.
 
 | Event | Emitted when | Payload | Consumers |
 | --- | --- | --- | --- |
@@ -168,9 +168,9 @@ Events are facts in the past tense, versioned in their name, and carry IDs rathe
 | `result.corrected.v1` | A published result is replaced by a corrected one | `old_result_id`, `new_result_id`, `athlete_ids`, `ranking_keys` | Rankings, records, search, cache purge |
 | `result.retracted.v1` | A published result is withdrawn | `result_id`, `athlete_ids`, `ranking_keys`, `reason` | Rankings, records, search, cache purge |
 | `match.published.v1` | An Editor publishes a verified match | `match_id`, competition\_`event_id`, `athlete_ids` | Head-to-head summaries, cache purge |
-| `athlete.updated.v1` | Names, aliases, photo or affiliations change | `athlete_id`, `changed_fields` | Search, cache purge |
+| `athlete.updated.v1` | An athlete is registered, or names, aliases, photo or affiliations change | `athlete_id`, `changed_fields` | Search, cache purge |
 | `athlete.merged.v1` | Two athlete records are merged | `from_athlete_id`, `into_athlete_id` | Rankings, records, search, cache purge (old URL redirects) |
-| `competition.updated.v1` | Competition details change | `competition_id` | Search, cache purge |
+| `competition.updated.v1` | A competition is created, or its details or events change | `competition_id` | Search, cache purge |
 | `ingestion.batch_completed.v1` | An adapter run or CSV import finishes staging | `batch_id`, `source_key`, `staged`, `failed` | Curator review queue counters, metrics |
 
 **Routing.** One topic exchange, `abtal.events`, with the event type as routing key. Each consumer has its own durable queue (for example `rankings.q` bound to `result.#` and `athlete.merged.*`; event types have three words and `*` matches exactly one) and its own dead-letter queue.
