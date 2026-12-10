@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/contracts/events/result.corrected.v1",
+  "title": "result.corrected.v1: a published result was replaced by a corrected one",
+  "description": "The whole message on abtal.events, routed by event_type. Consumers ignore fields they don't know, so producers may add fields without a new version.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "actor",
+    "trace_context",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "const": "result.corrected.v1"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "system"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "trace_context": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "old_result_id",
+        "new_result_id",
+        "athlete_ids",
+        "ranking_keys"
+      ],
+      "properties": {
+        "old_result_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "new_result_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "athlete_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "ranking_keys": {
+          "type": "array",
+          "description": "Rankings the result can change; empty when it has no performance (DNF, DSQ)",
+          "items": {
+            "type": "object",
+            "required": [
+              "sport",
+              "discipline",
+              "category",
+              "season"
+            ],
+            "properties": {
+              "sport": {
+                "type": "string",
+                "minLength": 1
+              },
+              "discipline": {
+                "type": "string",
+                "minLength": 1
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1
+              },
+              "season": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

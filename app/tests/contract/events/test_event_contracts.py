@@ -7,14 +7,27 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from abtal.modules.athletes.service import ATHLETE_UPDATED
-from abtal.modules.competitions.service import COMPETITION_UPDATED, RESULT_PUBLISHED
+from abtal.modules.competitions.service import (
+    COMPETITION_UPDATED,
+    RESULT_CORRECTED,
+    RESULT_PUBLISHED,
+    RESULT_RETRACTED,
+)
 from abtal.modules.curation.service import BATCH_COMPLETED, BATCH_UPLOADED
 from abtal.platform.events import EVENT_TYPE_PATTERN, Actor, new_event
 from tests.contract.events.contracts import assert_matches_contract, contract, contract_names
 
 pytestmark = pytest.mark.contract
 
-EMITTED = [ATHLETE_UPDATED, COMPETITION_UPDATED, RESULT_PUBLISHED, BATCH_UPLOADED, BATCH_COMPLETED]
+EMITTED = [
+    ATHLETE_UPDATED,
+    COMPETITION_UPDATED,
+    RESULT_PUBLISHED,
+    RESULT_CORRECTED,
+    RESULT_RETRACTED,
+    BATCH_UPLOADED,
+    BATCH_COMPLETED,
+]
 
 
 @pytest.mark.parametrize("event_type", contract_names())
