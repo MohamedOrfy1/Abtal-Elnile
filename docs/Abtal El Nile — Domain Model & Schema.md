@@ -70,7 +70,7 @@ All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `cre
 | `competition` | `id`, `sport_key`, `name_ar`, `name_en`, `level` (local, national, continental, world), `start_date`, `end_date`, `city`, `country` |  |
 | `event` | `id`, `competition_id`, `sport_key`, `discipline_key`, `category_id`, `round` (heat, semi, final, draw), `event_date` | One draw or race inside a competition, for example men's singles; holds placements (results) and, for head-to-head sports, matches. `sport_key` lets composite foreign keys hold the competition, discipline and category to one sport |
 | `team_entry` and `team_entry_member` | `id`, `event_id`, `organization_id`; members: `athlete_id`, `leg_order` | Relays in swimming and pentathlon |
-| `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance`, `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable |
+| `result` | `id`, `event_id`, `athlete_id` or `team_entry_id`, `rank`, `payload` (JSONB), `schema_version`, `performance` (JSONB: value, unit, direction), `status` (published, superseded, retracted), `supersedes_id`, `source_document_id`, `published_by`, `published_at` | Exactly one of `athlete_id` and `team_entry_id`; published rows are immutable. Until team entries arrive, `athlete_id` is required |
 | `source_document` | `id`, `kind` (url, upload, snapshot), `url`, `r2_key`, `content_hash`, `fetched_at` | Every result points to one |
 
 **Matches** (head-to-head contests inside an event)
@@ -86,8 +86,8 @@ Placements in the event (winner, runner-up, quarter-finalist) are results and fe
 
 | Table | Key columns | Constraints and notes |
 | --- | --- | --- |
-| `ingestion_batch` | `id`, `kind` (adapter, csv, manual), `source_key`, `started_by`, `status` | One per adapter run or CSV upload |
-| `staged_result` | `id`, `batch_id`, `external_key`, raw athlete fields, `payload`, `schema_version`, `validation_errors`, `match_status` (unmatched, suggested, confirmed, new), `athlete_id`, `review_status` (pending, verified, rejected, published), `entered_by`, `verified_by` | `external_key` unique: re-running an adapter cannot duplicate; `verified_by <> entered_by` |
+| `ingestion_batch` | `id`, `kind` (adapter, csv, manual), `source_key`, `sport_key`, `filename`, `content`, `content_hash`, `started_by`, `status` (received, staged, failed), row counts, `skipped`, `error` | One per adapter run or CSV upload. A CSV's bytes are kept as evidence of what was imported; `skipped` lists rows that couldn't be staged at all |
+| `staged_result` | `id`, `batch_id`, `external_key`, `row_number`, raw event fields (competition names and level, `event_date`, discipline, category, round), raw athlete fields, `rank`, `payload`, `schema_version`, `source_url`, `validation_errors`, `match_status` (unmatched, suggested, confirmed, new), `athlete_id`, `review_status` (pending, verified, rejected, published), `entered_by`, `verified_by`, `rejection_reason`, `result_id` | `external_key` unique: re-running an adapter cannot duplicate; `verified_by <> entered_by`; an athlete exactly when confirmed or new; a result exactly when published |
 | `match_candidate` | `staged_result_id`, `athlete_id`, `score`, `reasons` | Suggested matches, ranked by score |
 | `audit_log` | `id` (bigserial), `actor`, `action`, `entity_type`, `entity_id`, `before`, `after`, `at` | Append-only: the app's database role has no UPDATE or DELETE on it |
 
@@ -171,6 +171,7 @@ Events are facts in the past tense, versioned in their name, and carry IDs rathe
 | `athlete.updated.v1` | An athlete is registered, or names, aliases, photo or affiliations change | `athlete_id`, `changed_fields` | Search, cache purge |
 | `athlete.merged.v1` | Two athlete records are merged | `from_athlete_id`, `into_athlete_id` | Rankings, records, search, cache purge (old URL redirects) |
 | `competition.updated.v1` | A competition is created, or its details or events change | `competition_id` | Search, cache purge |
+| `ingestion.batch_uploaded.v1` | A curator uploads a CSV | `batch_id`, `source_key`, `sport_key` | The worker's `csv_import`, which stages the rows |
 | `ingestion.batch_completed.v1` | An adapter run or CSV import finishes staging | `batch_id`, `source_key`, `staged`, `failed` | Curator review queue counters, metrics |
 
 **Routing.** One topic exchange, `abtal.events`, with the event type as routing key. Each consumer has its own durable queue (for example `rankings.q` bound to `result.#` and `athlete.merged.*`; event types have three words and `*` matches exactly one) and its own dead-letter queue.
@@ -181,7 +182,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 
 | Rule | Enforced by |
 | --- | --- |
-| A published result is never updated; a correction inserts a new row with `supersedes_id` and marks the old one `superseded` | Service, plus a trigger that rejects UPDATE of payload, rank or athlete on published rows |
+| A published result is never updated; a correction inserts a new row with `supersedes_id` and marks the old one `superseded` | Service, plus the trigger `result_is_immutable`: what a result says never changes, and its status only moves from published to superseded or retracted |
 | A result belongs to exactly one athlete or one team entry | CHECK constraint |
 | The payload validates against its sport's schema version, and `schema_version` never changes after publishing | Service (via the sport plug-in) on stage and publish |
 | Re-running an adapter or re-uploading a CSV never creates duplicates | Unique `staged_result.external_key` and unique (`source_key`, `external_id`) on `athlete_external_id` |
@@ -189,7 +190,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 | Only the `editor` role can publish, correct or retract | Service permission layer, from Keycloak roles |
 | One current national record per sport, discipline, category and condition | Partial unique index `WHERE is_current` |
 | A merged athlete has no results of its own and redirects to the surviving athlete | Merge runs in one transaction; CHECK on `status` and `merged_into_id` |
-| The audit log is append-only | Database grants: no UPDATE or DELETE for the app role |
+| The audit log is append-only | The trigger `audit_log_append_only` refuses UPDATE and DELETE today; database grants (no UPDATE, DELETE or TRUNCATE for the app role) follow when production gets a separate migration role |
 | State changes and their events commit together | Outbox insert in the same transaction, in one shared unit-of-work helper |
 | Each consumer handles an event at most once | `inbox` primary key, checked in the same transaction as the handler's writes |
 | Public pages show no date of birth for athletes under 18 | Template and API serializer rule, with a test |

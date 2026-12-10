@@ -60,7 +60,7 @@ One image, five run modes, one per workload (ADR-001):
 | Command | What it runs | Ready when |
 | --- | --- | --- |
 | `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | Postgres answers |
-| `abtal worker` | Event consumers | Postgres and RabbitMQ answer |
+| `abtal worker` | Event consumers (today: `csv_import`, which stages uploaded CSVs) | Postgres and RabbitMQ answer |
 | `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
 | `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | (a Job: no probes) |
 | `abtal migrate` | Alembic upgrade to head, then the sport catalog from the plug-ins, as a PreSync Job before each deploy | (a Job: no probes) |
@@ -80,6 +80,9 @@ Settings come from environment variables (`.env` is loaded by `just`):
 | `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; never logged |
 | `ABTAL_RELAY_BATCH_SIZE`, `ABTAL_RELAY_POLL_INTERVAL_S` | `100`, `0.5` | Events per relay transaction; pause when the outbox is empty |
 | `ABTAL_CONSUMER_MAX_ATTEMPTS`, `ABTAL_CONSUMER_RETRY_DELAY_S` | `5`, `10` | Attempts before a message goes to the dead-letter queue; wait between attempts |
+| `ABTAL_OIDC_ISSUER`, `ABTAL_OIDC_AUDIENCE` | the local realm, `abtal-api` | Which Keycloak tokens the curation API accepts (ADR-010) |
+| `ABTAL_OIDC_JWKS_URL` | the issuer's `/protocol/openid-connect/certs` | Where Keycloak's signing keys are fetched (cached ten minutes) |
+| `ABTAL_CSV_MAX_BYTES` | `5000000` | Largest CSV a curator may upload |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OpenTelemetry Collector (OTLP/HTTP); unset means spans are recorded but not exported |
 
 What every HTTP process does:
@@ -126,9 +129,34 @@ Business modules live in `app/src/abtal/modules/`. Each has four layers, `api` �
   - `abtal migrate` mirrors the installed sport plug-ins into `sport`, `discipline` and `category`, keeping category IDs stable across syncs.
   - A competition has a sport, level, dates and a country. An event (a heat, final or whole draw) uses a discipline and category of that sport and falls within the competition's dates. Composite foreign keys keep an event inside its competition's sport.
 
-Changes other modules care about record `athlete.updated.v1` or `competition.updated.v1` in the same transaction. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
+- **curation**: the way results get in, through a review nobody can skip alone (first slice, build step 8).
+  - `POST /curation/v1/batches` takes a CSV for one sport and answers `202` at once: a file the worker could never read (not UTF-8, required columns missing, too big) is refused right away, everything else is stored and announced as `ingestion.batch_uploaded.v1`.
+  - The worker's `csv_import` consumer stages every row: checked by the sport plug-in, with athlete suggestions (trigram similarity on names plus date of birth; a linked source ID confirms outright). Rows with problems are staged with them; rows without a `source_ref`, or repeating one, are listed as skipped. A re-upload never stages a row twice.
+  - A curator confirms the athlete or creates a new one; an editor other than the uploader verifies; an editor publishes. Each publication is its own transaction, so one bad row doesn't block the rest.
+  - Publishing finds or creates the competition (by sport and English name, widening its dates) and the event, then the competitions module stores the result, checked again by the plug-in, and records `result.published.v1`.
+  - Every action is in the append-only `audit_log`, in the same transaction.
+- **Results** (competitions module) never change once published: a trigger refuses any edit to what a result says, and its status only moves on to superseded or retracted.
 
-Results, matches, team entries and source documents arrive with the curation slice (build step 8), which is the first code to write them.
+Changes other modules care about record their event in the same transaction: `athlete.updated.v1`, `competition.updated.v1`, `result.published.v1`, `ingestion.batch_uploaded.v1`, `ingestion.batch_completed.v1`. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
+
+### Curation API (`/curation/v1`)
+
+Every call needs a Keycloak access token (`Authorization: Bearer …`); the services check the role. Errors are problem details with their own `type`, such as `…/problems/self-verification` (403) or `…/problems/not-ready` (409).
+
+| Call | Role | Does |
+| --- | --- | --- |
+| `POST /batches` (multipart `sport`, `file`) | curator | Upload a CSV; `202` with the batch |
+| `GET /batches/{id}` | curator | Status, counts and the skipped rows with their problems |
+| `GET /staged-results` | curator | The review queue: filter by `batch`, `review_status`, `match_status`, `sport`; `?limit=` and `?cursor=` |
+| `GET /staged-results/{id}` | curator | One staged result with its match candidates |
+| `POST /staged-results/{id}/match` | curator | `{"athlete_id": …}` or `{"new_athlete": {…}}` |
+| `POST /staged-results/{id}/verify` | editor | Never the person who uploaded it |
+| `POST /staged-results/{id}/reject` | editor | `{"reason": …}` |
+| `POST /publications` | editor | `{"staged_result_ids": […]}`; the answer lists each one's outcome |
+
+Locally, get a token with the dev client: `curl -d grant_type=password -d client_id=abtal-dev -d username=curator -d password=curator http://localhost:8080/realms/abtal/protocol/openid-connect/token`. The CSV columns are in the API contracts doc; each sport's own columns come from its plug-in's CSV mapping.
+
+Not in the first slice yet: matches and team entries (relays), corrections, retractions, merges, the `Idempotency-Key` header, uploaded source files, and the HTMX console.
 
 ## Plug-ins (the sports kernel)
 
