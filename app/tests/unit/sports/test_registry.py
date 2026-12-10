@@ -86,6 +86,13 @@ def test_entry_points_are_loaded_by_name() -> None:
     assert set(registry.sources) == {"example_results"}
 
 
+def test_installed_plugins_carry_their_package_version() -> None:
+    registry = load_registry()
+
+    assert registry.versions["squash"] == registry.versions["swimming"] == "0.1.0"
+    assert dict(build_registry(sports=[ExampleSprint()]).versions) == {}  # not from a package
+
+
 def test_with_nothing_installed_the_registry_is_empty() -> None:
     registry = load_registry([], [])
 

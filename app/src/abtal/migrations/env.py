@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 # Import every module that defines tables, so autogenerate sees them all.
+from abtal.modules.athletes import repository as athletes  # noqa: F401
+from abtal.modules.competitions import repository as competitions  # noqa: F401
 from abtal.platform import inbox, outbox  # noqa: F401
 from abtal.platform.db import metadata
 from abtal.platform.settings import Settings

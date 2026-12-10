@@ -10,11 +10,12 @@ from fastapi.testclient import TestClient
 
 from abtal import adapter_runner, main, migrations
 from abtal.app import create_app
+from abtal.modules.competitions.domain import CatalogCounts
 from abtal.platform import db as db_module
 from abtal.platform.db import Database
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import LogFormat, Settings
-from abtal.sports.registry import PluginLoadError, build_registry
+from abtal.sports.registry import PluginLoadError, PluginRegistry, build_registry
 from abtal.workers import create_relay_app, create_worker_app
 from tests.contract.plugins import example_plugins
 
@@ -129,11 +130,19 @@ def test_worker_and_relay_are_not_ready_without_postgres_and_rabbitmq(
 
 def test_migrate_upgrades_the_configured_database(monkeypatch: pytest.MonkeyPatch) -> None:
     upgraded: list[str] = []
+    synced: list[PluginRegistry] = []
+
+    async def sync(_settings: Settings, plugins: PluginRegistry) -> CatalogCounts:
+        synced.append(plugins)
+        return CatalogCounts(sports=2, disciplines=44, categories=17)
+
     monkeypatch.setattr(migrations, "upgrade", upgraded.append)
+    monkeypatch.setattr(main, "_sync_catalog", sync)
     monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://abtal:secret@db:5432/abtal")
 
     assert main.main(["migrate"]) == 0
     assert upgraded == ["postgresql+asyncpg://abtal:secret@db:5432/abtal"]
+    assert set(synced[0].sports) == {"squash", "swimming"}  # the installed plug-ins
 
 
 def test_a_failed_migration_exits_1_and_logs_why(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -148,8 +157,12 @@ def test_a_failed_migration_exits_1_and_logs_why(monkeypatch: pytest.MonkeyPatch
     assert main.main(["migrate"]) == 1
 
     events = [json.loads(line) for line in stream.getvalue().splitlines()]
-    assert [event["event"] for event in events] == ["migrate.started", "migrate.failed"]
-    assert events[1]["exception"][0]["exc_value"] == "relation already exists"
+    assert [event["event"] for event in events] == [
+        "migrate.started",
+        "plugins.loaded",
+        "migrate.failed",
+    ]
+    assert events[-1]["exception"][0]["exc_value"] == "relation already exists"
 
 
 def _json_logs(monkeypatch: pytest.MonkeyPatch) -> io.StringIO:
@@ -203,6 +216,24 @@ def test_a_broken_plugin_stops_start_up_with_every_problem_logged(
         "sport 'squash': key 'Squash' must match",
         "source 'psa': missing parse",
     ]
+
+
+def test_a_broken_plugin_stops_migrate_before_the_schema_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> None:
+        raise PluginLoadError(["sport 'squash': missing validate"])
+
+    upgraded: list[str] = []
+    monkeypatch.setattr(main, "load_registry", broken)
+    monkeypatch.setattr(migrations, "upgrade", upgraded.append)
+    _json_logs(monkeypatch)
+
+    with pytest.raises(SystemExit) as exited:
+        main.main(["migrate"])
+
+    assert exited.value.code == 1
+    assert upgraded == []
 
 
 def test_apps_keep_the_plugin_registry_for_the_modules() -> None:

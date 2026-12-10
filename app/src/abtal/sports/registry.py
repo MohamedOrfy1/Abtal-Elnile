@@ -65,6 +65,7 @@ class UnknownPluginError(LookupError):
 class PluginRegistry:
     sports: Mapping[str, SportPlugin]
     sources: Mapping[str, SourcePlugin]
+    versions: Mapping[str, str] = MappingProxyType({})  # package version by plug-in key
 
     def sport(self, key: str) -> SportPlugin:
         try:
@@ -89,17 +90,20 @@ def load_registry(
 ) -> PluginRegistry:
     """Discover installed plug-ins and check them. Raises PluginLoadError listing every problem."""
     problems: list[str] = []
+    versions: dict[str, str] = {}
     sports = _load_all(
         entry_points(group=SPORTS_GROUP) if sport_entry_points is None else sport_entry_points,
         "sport",
         problems,
+        versions,
     )
     sources = _load_all(
         entry_points(group=SOURCES_GROUP) if source_entry_points is None else source_entry_points,
         "source",
         problems,
+        versions,
     )
-    registry = _build(sports, sources, problems)
+    registry = _build(sports, sources, problems, versions)
     logger.info("plugins.loaded", sports=sorted(registry.sports), sources=sorted(registry.sources))
     return registry
 
@@ -112,10 +116,13 @@ def build_registry(
         [(getattr(sport, "key", "?"), sport) for sport in sports],
         [(getattr(source, "key", "?"), source) for source in sources],
         [],
+        {},
     )
 
 
-def _load_all(eps: Iterable[EntryPoint], kind: str, problems: list[str]) -> list[tuple[str, Any]]:
+def _load_all(
+    eps: Iterable[EntryPoint], kind: str, problems: list[str], versions: dict[str, str]
+) -> list[tuple[str, Any]]:
     loaded = []
     for ep in eps:
         try:
@@ -133,11 +140,16 @@ def _load_all(eps: Iterable[EntryPoint], kind: str, problems: list[str]) -> list
             )
             continue
         loaded.append((ep.name, obj))
+        if ep.dist is not None:
+            versions[ep.name] = ep.dist.version
     return loaded
 
 
 def _build(
-    sports: Sequence[tuple[str, Any]], sources: Sequence[tuple[str, Any]], problems: list[str]
+    sports: Sequence[tuple[str, Any]],
+    sources: Sequence[tuple[str, Any]],
+    problems: list[str],
+    versions: Mapping[str, str],
 ) -> PluginRegistry:
     checked_sports: dict[str, SportPlugin] = {}
     for name, plugin in sports:
@@ -159,7 +171,13 @@ def _build(
             checked_sources[name] = plugin
     if problems:
         raise PluginLoadError(problems)
-    return PluginRegistry(MappingProxyType(checked_sports), MappingProxyType(checked_sources))
+    return PluginRegistry(
+        MappingProxyType(checked_sports),
+        MappingProxyType(checked_sources),
+        MappingProxyType(
+            {key: versions[key] for key in versions if key in checked_sports | checked_sources}
+        ),
+    )
 
 
 def sport_problems(name: str, plugin: Any) -> list[str]:
