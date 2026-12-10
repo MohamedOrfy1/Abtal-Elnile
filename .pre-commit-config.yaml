@@ -31,7 +31,7 @@ repos:
 
       - id: ruff-check
         name: ruff check
-        entry: uv run --directory app ruff check --fix
+        entry: uv run --directory app --all-packages ruff check --fix
         language: system
         types_or: [python, pyi]
         files: ^app/
@@ -39,7 +39,7 @@ repos:
 
       - id: ruff-format
         name: ruff format
-        entry: uv run --directory app ruff format
+        entry: uv run --directory app --all-packages ruff format
         language: system
         types_or: [python, pyi]
         files: ^app/
@@ -47,7 +47,7 @@ repos:
 
       - id: mypy
         name: mypy (strict)
-        entry: uv run --directory app mypy
+        entry: uv run --directory app --all-packages mypy
         language: system
         types_or: [python, pyi]
         files: ^app/
@@ -55,7 +55,7 @@ repos:
 
       - id: import-linter
         name: import-linter
-        entry: uv run --directory app lint-imports
+        entry: uv run --directory app --all-packages lint-imports
         language: system
         types_or: [python, pyi, toml]
         files: ^app/

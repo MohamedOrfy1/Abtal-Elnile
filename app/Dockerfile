@@ -13,16 +13,17 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /build
 
-# Dependencies first, in their own layer, so a code change does not reinstall them.
-# Workspace plug-ins (build step 6) will need their pyproject.toml files mounted here too.
+# Dependencies first, in their own layer, so a code change does not reinstall them. The plug-ins'
+# folder is mounted so uv can read their pyproject.toml files; their code installs below.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --locked --no-dev --no-install-project
+    --mount=type=bind,source=plugins,target=plugins \
+    uv sync --locked --no-dev --all-packages --no-install-workspace
 
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable
+    uv sync --locked --no-dev --all-packages --no-editable
 
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE}

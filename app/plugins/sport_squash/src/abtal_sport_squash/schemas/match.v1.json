@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/squash/match/1",
+  "title": "Squash match: best of five games to 11, win by two (PAR-11)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["games", "outcome"],
+  "properties": {
+    "games": {
+      "description": "Game scores in the order played; an unfinished last game is allowed when a player retired.",
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["side_1", "side_2"],
+        "properties": {
+          "side_1": { "type": "integer", "minimum": 0 },
+          "side_2": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "duration_min": { "type": "integer", "minimum": 0 },
+    "outcome": {
+      "description": "completed; retired (injury or illness); walkover (not played); conduct (match awarded for a conduct penalty).",
+      "enum": ["completed", "retired", "walkover", "conduct"]
+    }
+  }
+}

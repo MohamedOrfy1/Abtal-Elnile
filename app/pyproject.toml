@@ -60,7 +60,7 @@ members = ["plugins/*"]
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-src = ["src", "tests", "tools"]
+src = ["src", "tests", "tools", "plugins/*/src"]
 
 [tool.ruff.lint]
 select = [
@@ -85,6 +85,7 @@ select = [
     "T20",      # no print
     "ERA",      # commented-out code
 ]
+allowed-confusables = ["×"]  # the multiplication sign in relay names: "4×100 m"
 ignore = [
     "PLR0913",  # too many arguments: constructors and services legitimately take many deps
 ]
@@ -110,8 +111,9 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
-files = ["src", "tests", "tools"]
-mypy_path = "src"
+files = ["src", "tests", "tools", "plugins"]
+# Each plug-in's src/ is a package root; add a line here with each new plug-in.
+mypy_path = "src:plugins/sport_squash/src:plugins/sport_swimming/src"
 # Several conftest.py files: name modules by their path (tests.unit.conftest, ...).
 explicit_package_bases = true
 plugins = ["pydantic.mypy"]
@@ -149,7 +151,7 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
-source = ["abtal"]
+source = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 
 [tool.coverage.report]
 # Reported from day one; blocking thresholds (90% domain/plug-ins, 80% overall) start in week 3.
@@ -160,7 +162,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 # Never weaken these contracts to make code pass (CLAUDE.md).
 # Cross-module layering (which module sits above which) is added in build step 7.
 [tool.importlinter]
-root_package = "abtal"
+root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -208,6 +210,24 @@ source_modules = ["abtal.sports"]
 forbidden_modules = [
     "abtal.platform", "sqlalchemy", "asyncpg", "alembic", "fastapi", "starlette", "faststream", "aio_pika",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Plug-ins are pure: only the sports kernel, no core internals, I/O or network (ADR-001)"
+type = "forbidden"
+source_modules = ["abtal_sport_squash", "abtal_sport_swimming"]
+forbidden_modules = [
+    "abtal.platform", "abtal.modules", "abtal.app", "abtal.workers", "abtal.main",
+    "abtal.adapter_runner", "abtal.migrations",
+    "sqlalchemy", "asyncpg", "alembic", "fastapi", "starlette", "faststream", "aio_pika",
+    # Network: fetching goes through the runner's client only. (urllib stays allowed: sources
+    # build URLs with urllib.parse, and import-linter can't forbid just urllib.request.)
+    "socket", "ssl", "http",
+]
+
+[[tool.importlinter.contracts]]
+name = "Plug-ins don't import each other"
+type = "independence"
+modules = ["abtal_sport_squash", "abtal_sport_swimming"]
 
 [[tool.importlinter.contracts]]
 name = "Platform and sports kernel do not depend on modules"
