@@ -75,7 +75,13 @@ async def db(postgres_url: str) -> AsyncIterator[Database]:
 
 async def _empty(database: Database) -> None:
     async with database.engine.begin() as connection:
-        await connection.execute(text("TRUNCATE outbox, inbox"))
+        tables = await connection.scalars(
+            text(
+                "SELECT tablename FROM pg_tables"
+                " WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            )
+        )
+        await connection.execute(text(f"TRUNCATE {', '.join(tables)} CASCADE"))
 
 
 @pytest.fixture
