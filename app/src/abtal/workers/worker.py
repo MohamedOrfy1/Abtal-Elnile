@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from faststream.rabbit import RabbitBroker
 
 from abtal.modules.curation.api.consumers import CsvImportConsumer
+from abtal.modules.rankings.api.consumers import RankingsConsumer, RecordsConsumer
 from abtal.platform import messaging
 from abtal.platform.consumers import EventConsumer, RetryPolicy, declare_topology, subscribe
 from abtal.platform.db import Database
@@ -22,8 +23,8 @@ logger = structlog.get_logger(__name__)
 
 
 def registered_consumers(plugins: PluginRegistry) -> list[EventConsumer]:
-    """Every module's consumers. Rankings, records, search and cache purge join after step 8."""
-    return [CsvImportConsumer(plugins)]
+    """Every module's consumers. Search and cache purge join in later steps."""
+    return [CsvImportConsumer(plugins), RankingsConsumer(plugins), RecordsConsumer(plugins)]
 
 
 def create_worker_app(
