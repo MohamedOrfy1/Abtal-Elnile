@@ -2,6 +2,13 @@ version = 1
 revision = 3
 requires-python = "==3.13.*"
 
+[manifest]
+members = [
+    "abtal",
+    "abtal-sport-squash",
+    "abtal-sport-swimming",
+]
+
 [[package]]
 name = "abtal"
 version = "0.1.0"
@@ -74,6 +81,28 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261206" },
 ]
+
+[[package]]
+name = "abtal-sport-squash"
+version = "0.1.0"
+source = { editable = "plugins/sport_squash" }
+dependencies = [
+    { name = "abtal" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "abtal", editable = "." }]
+
+[[package]]
+name = "abtal-sport-swimming"
+version = "0.1.0"
+source = { editable = "plugins/sport_swimming" }
+dependencies = [
+    { name = "abtal" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "abtal", editable = "." }]
 
 [[package]]
 name = "aio-pika"

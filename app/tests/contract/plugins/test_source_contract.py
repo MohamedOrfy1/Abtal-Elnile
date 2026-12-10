@@ -87,5 +87,8 @@ def test_staged_items_fit_the_sport_and_have_unique_source_keys(source_case: Sou
         )
         assert item.event.discipline in disciplines, item.external_key
         assert item.event.category in categories, item.external_key
-        validate = sport.validate_match if isinstance(item, StagedMatchIn) else sport.validate
-        assert validate(item.payload, item.schema_version) == [], item.external_key
+        if isinstance(item, StagedMatchIn):
+            issues = sport.validate_match(item.payload, item.schema_version)
+        else:
+            issues = sport.validate(item.payload, item.schema_version, item.event.discipline)
+        assert issues == [], (item.external_key, issues)

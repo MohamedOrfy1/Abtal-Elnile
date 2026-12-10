@@ -114,7 +114,7 @@ A correction publishes a new result whose `supersedes_id` points at the old one,
 
 ## Plug-in contracts
 
-Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it.
+Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it. Squash and swimming (build step 6) refined it: `validate` takes the discipline, `rank` receives every result in the window, and `performance` may return None.
 
 ```python
 from typing import Protocol, Iterable
@@ -129,11 +129,11 @@ class SportPlugin(Protocol):
     current_schema_version: int
     match_schemas: dict[int, dict] | None      # head-to-head sports only (squash, pentathlon fencing)
 
-    def validate(self, payload: dict, schema_version: int) -> list[ValidationIssue]: ...
+    def validate(self, payload: dict, schema_version: int, discipline: str) -> list[ValidationIssue]: ...  # some rules need it: a 50 m pool for 100_free_lcm
     def validate_match(self, payload: dict, schema_version: int) -> list[ValidationIssue]: ...
     def performance(self, payload: dict, schema_version: int) -> Performance | None: ...  # None: no comparable value (DNF, DSQ)
     def season_of(self, event_date: date) -> str: ...  # v1: calendar year
-    def rank(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]: ...
+    def rank(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]: ...  # every result in, one entry per athlete out
     def is_record(self, candidate: RankingInput, current: RankingInput | None) -> bool: ...
     def csv_mapping(self) -> CsvMapping: ...
 
@@ -151,10 +151,12 @@ class SourcePlugin(Protocol):
 **Supporting types**
 
 - `Performance`: a comparable value plus a direction, for example 1,512 points (higher is better) or 54.21 s (lower is better).
-- `RankingInput`: one athlete's best published performance in the ranking window, with result ID and date.
+- `RankingInput`: one published result in the ranking window, with its performance, date, competition level and payload. An athlete may have several; how they combine is the sport's ranking rule (swimming: best time; squash: points table, best four results).
+- `RankedEntry`: rank (ties share one: 1, 2, 2, 4), athlete, the best result it points back to, and the value the ranking is ordered by.
+- `CsvMapping`: the sport columns of the import CSV (payload paths with dots for nesting), the schema version they fill, and the discipline of the template's example row.
 - `StagedResultIn`: external key, raw athlete fields (names, licence number, nation, date of birth), event details and the payload. Matching to real athletes is the core's job, never the plug-in's.
 
-**Contract tests.** A shared pytest suite runs against every registered plug-in: schemas are valid JSON Schema, each fixture payload validates, `performance()` orders fixtures correctly, `rank()` is deterministic, and `parse()` turns each saved source page into the expected staged results.
+**Contract tests.** A shared pytest suite runs against every registered plug-in: schemas are valid JSON Schema, each fixture payload validates, `performance()` orders fixtures correctly, `rank()` is deterministic and gives the expected ranking for each ranking fixture, and `parse()` turns each saved source page into the expected staged results.
 
 ## Events
 

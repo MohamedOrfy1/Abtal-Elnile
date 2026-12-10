@@ -7,6 +7,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 set dotenv-load
 
 app := "app"
+# --all-packages everywhere: plug-ins are workspace members, not dependencies of the core, so
+# adding a sport is a new folder under app/plugins/ and no core change (ADR-001).
 
 # List available recipes
 default:
@@ -14,31 +16,31 @@ default:
 
 # Install/refresh the locked environment and git hooks
 setup: sync
-    uv run --directory {{app}} pre-commit install --config ../.pre-commit-config.yaml
+    uv run --directory {{app}} --all-packages pre-commit install --config ../.pre-commit-config.yaml
 
 # Sync the virtualenv from uv.lock
 sync:
-    uv sync --directory {{app}} --locked
+    uv sync --directory {{app}} --locked --all-packages
 
 # Ruff (lint + format check), mypy strict, import-linter
 lint:
-    uv run --directory {{app}} ruff check
-    uv run --directory {{app}} ruff format --check
-    uv run --directory {{app}} mypy
-    uv run --directory {{app}} lint-imports
+    uv run --directory {{app}} --all-packages ruff check
+    uv run --directory {{app}} --all-packages ruff format --check
+    uv run --directory {{app}} --all-packages mypy
+    uv run --directory {{app}} --all-packages lint-imports
 
 # Auto-fix lint issues and format
 fmt:
-    uv run --directory {{app}} ruff check --fix
-    uv run --directory {{app}} ruff format
+    uv run --directory {{app}} --all-packages ruff check --fix
+    uv run --directory {{app}} --all-packages ruff format
 
 # Unit + integration tests (extra args go to pytest)
 test *args:
-    uv run --directory {{app}} pytest -m "not e2e" {{args}}
+    uv run --directory {{app}} --all-packages pytest -m "not e2e" {{args}}
 
 # Run every pre-commit hook against all files
 pre-commit:
-    uv run --directory {{app}} pre-commit run --all-files --config ../.pre-commit-config.yaml
+    uv run --directory {{app}} --all-packages pre-commit run --all-files --config ../.pre-commit-config.yaml
 
 # ---------------------------------------------------------------- local stack (compose.yaml)
 
@@ -72,11 +74,11 @@ dev: up migrate
     @echo "  Meilisearch  http://localhost:${ABTAL_MEILISEARCH_PORT:-7700}  (master key abtal-local-master-key)"
     @echo "  Keycloak     http://localhost:${ABTAL_KEYCLOAK_PORT:-8080}  (admin/admin; realm abtal: curator/curator, editor/editor)"
     @echo "  API          http://localhost:${ABTAL_HTTP_PORT:-8000}  (docs at /docs)"
-    uv run --directory {{app}} abtal api --reload
+    uv run --directory {{app}} --all-packages abtal api --reload
 
 # Upgrade the local database to the latest migration
 migrate:
-    uv run --directory {{app}} abtal migrate
+    uv run --directory {{app}} --all-packages abtal migrate
 
 # Autogenerate the next migration from the table definitions: just migration "add athletes"
 migration message: migrate
@@ -84,11 +86,11 @@ migration message: migrate
     set -euo pipefail
     count=$(find {{app}}/src/abtal/migrations/versions -name 'm[0-9]*.py' | wc -l)
     rev=$(printf '%04d' $((count + 1)))
-    uv run --directory {{app}} alembic revision --autogenerate --rev-id "$rev" -m "{{message}}"
+    uv run --directory {{app}} --all-packages alembic revision --autogenerate --rev-id "$rev" -m "{{message}}"
 
 # Regenerate contracts/openapi.yaml from the routes (CI fails if the committed file is stale)
 contracts:
-    uv run --directory {{app}} python tools/export_openapi.py
+    uv run --directory {{app}} --all-packages python tools/export_openapi.py
 
 # Build the container image (one image for every run mode)
 image tag="abtal:dev":
@@ -119,6 +121,8 @@ image-check tag="abtal:dev": (image tag) up
         echo "$1 logs are JSON"
     }
     test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
+    plugins=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sports)))' 2>/dev/null | tail -n1)
+    test "$plugins" = "squash,swimming" && echo "plug-ins installed: $plugins"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
     probe api
     probe worker
@@ -128,4 +132,4 @@ image-check tag="abtal:dev": (image tag) up
 
 # End-to-end tests against the local stack, started if needed (extra args go to pytest)
 e2e *args: up
-    uv run --directory {{app}} pytest tests/e2e -m e2e --no-cov {{args}}
+    uv run --directory {{app}} --all-packages pytest tests/e2e -m e2e --no-cov {{args}}

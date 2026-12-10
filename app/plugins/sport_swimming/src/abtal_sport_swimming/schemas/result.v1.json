@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/swimming/result/1",
+  "title": "Swimming result: one swim in one event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "pool_length_m"],
+  "properties": {
+    "status": {
+      "description": "ok finished; dq disqualified; dns did not start; dnf did not finish.",
+      "enum": ["ok", "dq", "dns", "dnf"]
+    },
+    "time_ms": { "description": "Final time in milliseconds.", "type": "integer", "minimum": 1 },
+    "pool_length_m": { "enum": [25, 50] },
+    "reaction_ms": { "description": "Start reaction time in milliseconds.", "type": "integer", "minimum": 0, "maximum": 2000 },
+    "splits_ms": {
+      "description": "Cumulative times at each split point, in order.",
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 }
+    }
+  }
+}
