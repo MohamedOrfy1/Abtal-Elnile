@@ -63,7 +63,7 @@ One image, five run modes, one per workload (ADR-001):
 | `abtal worker` | Event consumers | Postgres and RabbitMQ answer |
 | `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
 | `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | (a Job: no probes) |
-| `abtal migrate` | Alembic upgrade to head, as a PreSync Job before each deploy | (a Job: no probes) |
+| `abtal migrate` | Alembic upgrade to head, then the sport catalog from the plug-ins, as a PreSync Job before each deploy | (a Job: no probes) |
 
 `api`, `worker` and `relay` serve `/health/live` and `/health/ready`. Locally, run the background modes next to the API on their own ports: `uv run --directory app abtal worker --port 8001` and `... abtal relay --port 8002`.
 
@@ -91,7 +91,7 @@ What every HTTP process does:
 
 ```sh
 just migrate                    # upgrade the local database
-just migration "add athletes"   # autogenerate the next migration (m0002_add_athletes.py)
+just migration "add results"    # autogenerate the next migration (m0003_add_results.py)
 just contracts                  # regenerate contracts/openapi.yaml from the routes (CI fails if stale)
 just image                      # build the image
 just image-check                # build it and run every mode against the local stack
@@ -113,12 +113,29 @@ abtal.events ─► <consumer>.q ─► handler + inbox row (one transaction) �
 - **Consumers**: subclass `EventConsumer` with a `name`, topic `bindings` (event types have three words, so `result.#`, not `result.*`) and `handle(event, uow)`. Each delivery claims the event in the inbox in the same transaction as the handler's writes, so a duplicate is skipped. A message that is not a valid event goes straight to the dead-letter queue.
 - **Tracing**: events carry the trace context of the request that raised them; the relay's publish span and the consumer's process span continue that trace.
 
+## Modules
+
+Business modules live in `app/src/abtal/modules/`. Each has four layers, `api` → `service` → `domain` ← `repository`; other modules call only a module's `service`. Modules sit in layers too: `public_api` above `curation`, `rankings` and `search`, which sit above `athletes` and `competitions`. Modules in the same layer share IDs, not calls. import-linter enforces both.
+
+- **athletes**: people, their names in Arabic and English, aliases, external IDs and affiliations.
+  - An athlete needs a full name (given and family) in at least one language and gets a stable slug (`mariam-adel`, `mariam-adel-2`, or `athlete-<id>` for an Arabic-only name). Renaming keeps the slug and the old names as aliases.
+  - Every name is stored normalized (`platform/names.py`): alef forms fold to ا, ة to ه, ى to ي, tashkeel and tatweel go, Latin accents and case go. `similar_athletes` finds candidates with trigram similarity (Postgres `pg_trgm`) across all aliases, closest first, for curators to match imported rows.
+  - An external ID (`uipm:EGY-0042`) belongs to one athlete; linking it to another raises `ExternalIdTakenError`.
+  - An athlete has at most one club (and one national team) per sport at a time. An exclusion constraint on the date ranges enforces it in the database, not only in code.
+- **competitions**: the sport catalog, competitions and their events.
+  - `abtal migrate` mirrors the installed sport plug-ins into `sport`, `discipline` and `category`, keeping category IDs stable across syncs.
+  - A competition has a sport, level, dates and a country. An event (a heat, final or whole draw) uses a discipline and category of that sport and falls within the competition's dates. Composite foreign keys keep an event inside its competition's sport.
+
+Changes other modules care about record `athlete.updated.v1` or `competition.updated.v1` in the same transaction. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
+
+Results, matches, team entries and source documents arrive with the curation slice (build step 8), which is the first code to write them.
+
 ## Plug-ins (the sports kernel)
 
 Sports and data sources are plug-ins (ADR-001): separate packages under `app/plugins/`, found through Python entry points when a process starts. The kernel in `app/src/abtal/sports/` defines what they must provide and checks them.
 
 - **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
-- **Start-up checks** (`sports/registry.py`): every mode except `migrate` loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
+- **Start-up checks** (`sports/registry.py`): every mode loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
 - **Contract suite** (`app/tests/contract/plugins/`): runs against every installed plug-in plus an example sport and source kept in the tests. Valid and invalid fixtures, every schema version, best-first ordering, a property test (Hypothesis) that ranking ignores input order, the CSV template's example row, and saved source pages parsed without network.
 
 A new sport plug-in package declares two entry points:
@@ -150,7 +167,7 @@ To add a plug-in: create `app/plugins/<name>/` with its package, schemas and fix
 | `app/src/abtal/` | `main` (CLI), `app` (API process), `workers` (worker, relay), `adapter_runner`, `migrations` (Alembic, shipped in the image); `platform` (settings, logging, telemetry, HTTP base, database, unit of work, outbox, inbox, relay, consumers), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
 | `app/tools/` | Developer tooling, not shipped in the image (OpenAPI export) |
 | `app/Dockerfile` | The one image for all run modes |
-| `contracts/` | Generated OpenAPI spec (`just contracts`) |
+| `contracts/` | Generated OpenAPI spec (`just contracts`) and event schemas (`events/`) |
 | `app/plugins/` | Sport and source plug-ins, one package each (workspace members) |
 | `app/tests/` | `unit`, `integration` (Testcontainers: real Postgres and RabbitMQ, same images as `compose.yaml`), `contract`, `e2e` |
 | `docs/` | Design documents |
