@@ -122,13 +122,13 @@ BAD_SCHEMA = {"$schema": JSON_SCHEMA_DIALECT, "type": "object", "required": "sta
         ({"current_schema_version": 3}, "current_schema_version 3 has no schema"),
         ({"match_schemas": {}}, "match_schemas is empty"),
         (
-            {"csv_mapping": lambda self: CsvMapping(1, ())},
+            {"csv_mapping": lambda self: CsvMapping(1, (), "sprint_100m")},
             "csv_mapping targets schema 1, not the current 2",
         ),
         (
             {
                 "csv_mapping": lambda self: CsvMapping(
-                    2, (CsvColumn("Time", CsvType.INT, True, "1"),)
+                    2, (CsvColumn("Time", CsvType.INT, True, "1"),), "sprint_100m"
                 )
             },
             "CSV column 'Time' must look like",
@@ -136,7 +136,7 @@ BAD_SCHEMA = {"$schema": JSON_SCHEMA_DIALECT, "type": "object", "required": "sta
         (
             {
                 "csv_mapping": lambda self: CsvMapping(
-                    2, (CsvColumn("t", CsvType.INT, True, "1"),) * 2
+                    2, (CsvColumn("t", CsvType.INT, True, "1"),) * 2, "sprint_100m"
                 )
             },
             "CSV column 't' is declared twice",
@@ -165,6 +165,14 @@ def test_every_problem_is_reported_not_just_the_first() -> None:
     broken = sport_like(key="Bad", contract_version=9, disciplines=())
 
     assert len(problems_of(sports=[broken])) == 3
+
+
+def test_discipline_keys_may_start_with_a_digit() -> None:
+    sport = sport_like(
+        disciplines=(DisciplineSpec("100_free_lcm", "100 متر حرة", "100 m freestyle"),)
+    )
+
+    assert build_registry(sports=[sport]).sport("example").disciplines[0].key == "100_free_lcm"
 
 
 def test_good_categories_pass() -> None:

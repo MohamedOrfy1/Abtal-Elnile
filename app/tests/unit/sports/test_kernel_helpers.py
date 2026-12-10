@@ -16,7 +16,7 @@ from abtal.sports.contracts import (
     RankingInput,
     ValidationIssue,
 )
-from abtal.sports.ranking import calendar_year_season, standard_ranking
+from abtal.sports.ranking import best_per_athlete, calendar_year_season, standard_ranking
 from abtal.sports.schemas import (
     JSON_SCHEMA_DIALECT,
     example_row,
@@ -79,10 +79,10 @@ def test_standard_ranking_shares_ranks_on_ties_and_skips_after_them() -> None:
 def test_standard_ranking_accepts_a_tie_break() -> None:
     # Same total; the lower bodyweight wins (weightlifting).
     heavy = RankingInput(
-        UUID(int=1), UUID(int=11), points(200), date(2026, 1, 1), {"bodyweight_kg": 81.0}
+        UUID(int=1), UUID(int=11), points(200), date(2026, 1, 1), payload={"bodyweight_kg": 81.0}
     )
     light = RankingInput(
-        UUID(int=2), UUID(int=12), points(200), date(2026, 1, 1), {"bodyweight_kg": 79.5}
+        UUID(int=2), UUID(int=12), points(200), date(2026, 1, 1), payload={"bodyweight_kg": 79.5}
     )
 
     ranked = standard_ranking(
@@ -96,6 +96,17 @@ def test_standard_ranking_accepts_a_tie_break() -> None:
 def test_standard_ranking_never_depends_on_input_order(entries: list[RankingInput]) -> None:
     reference = [entry(n, ms(10_000 + (n % 3) * 100)) for n in range(1, 8)]
     assert standard_ranking(entries) == standard_ranking(reference)
+
+
+def test_best_per_athlete_keeps_each_athletes_best_then_earliest_result() -> None:
+    first = RankingInput(UUID(int=1), UUID(int=101), ms(11_000), date(2026, 3, 1))
+    better = RankingInput(UUID(int=1), UUID(int=102), ms(10_900), date(2026, 5, 1))
+    same_later = RankingInput(UUID(int=1), UUID(int=103), ms(10_900), date(2026, 7, 1))
+    other = RankingInput(UUID(int=2), UUID(int=201), ms(11_500), date(2026, 4, 1))
+
+    kept = best_per_athlete([first, same_later, better, other])
+
+    assert sorted(entry.result_id.int for entry in kept) == [102, 201]
 
 
 def test_seasons_are_calendar_years() -> None:
@@ -162,6 +173,7 @@ MAPPING = CsvMapping(
         CsvColumn("splits_ms", CsvType.INT_LIST, required=False, example="26010;28120"),
         CsvColumn("note", CsvType.STR, required=False, example="windy"),
     ),
+    example_discipline="individual",
 )
 
 
