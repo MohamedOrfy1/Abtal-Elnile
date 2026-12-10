@@ -1,18 +1,25 @@
-"""Competitions storage: the sport catalog, competitions and their events.
+"""Competitions storage: the sport catalog, competitions, their events, and results.
 
 The catalog tables (sport, discipline, category) mirror the sport plug-ins and are written only by
 the catalog sync. Foreign keys make sure an event uses a discipline and category of its sport.
+Published results are immutable: migration 0003 adds a trigger that refuses any change to what a
+result says, so only its status can move on (to superseded or retracted).
 """
 
 from collections.abc import Iterable
+from datetime import date
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint,
     Column,
     Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
+    Integer,
     RowMapping,
     Table,
     Text,
@@ -20,14 +27,23 @@ from sqlalchemy import (
     Uuid,
     func,
     select,
+    text,
+    update,
 )
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from abtal.modules.competitions.domain import Competition, CompetitionLevel, Event, Round
+from abtal.modules.competitions.domain import (
+    Competition,
+    CompetitionLevel,
+    Event,
+    Result,
+    ResultStatus,
+    Round,
+)
 from abtal.platform.db import metadata, timestamps
 from abtal.platform.ids import new_id
-from abtal.sports.contracts import CategorySpec, DisciplineSpec
+from abtal.sports.contracts import CategorySpec, Direction, DisciplineSpec, Performance
 
 sport = Table(
     "sport",
@@ -113,6 +129,45 @@ event = Table(
         name="fk_event_category",
     ),
     CheckConstraint("round IN ('heat', 'semi', 'final', 'draw')", name="round"),
+)
+
+source_document = Table(
+    "source_document",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("kind", Text, nullable=False),
+    Column("url", Text),
+    Column("r2_key", Text),  # uploads and snapshots, once object storage arrives
+    Column("content_hash", Text),
+    Column("fetched_at", DateTime(timezone=True)),
+    *timestamps(),
+    CheckConstraint("kind IN ('url', 'upload', 'snapshot')", name="kind"),
+    CheckConstraint("kind <> 'url' OR url IS NOT NULL", name="url_has_url"),
+    CheckConstraint("kind = 'url' OR r2_key IS NOT NULL", name="file_has_r2_key"),
+    # One row per page: every result found on it points at the same document.
+    Index("uq_source_document_url", "url", unique=True, postgresql_where=text("kind = 'url'")),
+)
+
+result = Table(
+    "result",
+    metadata,
+    Column("id", Uuid, primary_key=True),
+    Column("event_id", Uuid, ForeignKey("event.id"), nullable=False, index=True),
+    # Shares the athlete's ID, not the athletes module's code (modules share IDs, not calls).
+    Column("athlete_id", Uuid, ForeignKey("athlete.id"), nullable=False, index=True),
+    Column("rank", Integer),
+    Column("payload", JSONB, nullable=False),
+    Column("schema_version", Integer, nullable=False),
+    Column("performance", JSONB),  # {value, unit, direction}; null when there is none (DNF)
+    Column("status", Text, nullable=False),
+    Column("supersedes_id", Uuid, ForeignKey("result.id")),
+    Column("source_document_id", Uuid, ForeignKey("source_document.id"), nullable=False),
+    Column("published_by", Text, nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=False),
+    *timestamps(),
+    CheckConstraint("status IN ('published', 'superseded', 'retracted')", name="status"),
+    CheckConstraint("rank IS NULL OR rank >= 1", name="rank_is_a_placing"),
+    CheckConstraint("schema_version >= 1", name="schema_version"),
 )
 
 
@@ -202,6 +257,13 @@ async def discipline_exists(session: AsyncSession, sport_key: str, key: str) -> 
     return found is not None
 
 
+async def category_key(session: AsyncSession, category_id: UUID) -> str:
+    key: str = (
+        await session.execute(select(category.c.key).where(category.c.id == category_id))
+    ).scalar_one()
+    return key
+
+
 async def category_id(session: AsyncSession, sport_key: str, key: str) -> UUID | None:
     found: UUID | None = await session.scalar(
         select(category.c.id).where(category.c.sport_key == sport_key, category.c.key == key)
@@ -242,6 +304,32 @@ async def insert_competition(session: AsyncSession, item: Competition) -> None:
     )
 
 
+async def competitions_named(
+    session: AsyncSession, sport_key: str, name_en: str
+) -> list[Competition]:
+    """Competitions of the sport with this English name, ignoring case; oldest first."""
+    rows = await session.execute(
+        select(competition)
+        .where(
+            competition.c.sport_key == sport_key,
+            func.lower(competition.c.name_en) == " ".join(name_en.split()).lower(),
+        )
+        .order_by(competition.c.id)
+        .with_for_update()
+    )
+    return [_competition(row) for row in rows.mappings()]
+
+
+async def set_competition_dates(
+    session: AsyncSession, competition_id: UUID, start_date: date, end_date: date
+) -> None:
+    await session.execute(
+        update(competition)
+        .where(competition.c.id == competition_id)
+        .values(start_date=start_date, end_date=end_date, updated_at=func.now())
+    )
+
+
 async def get_competition(session: AsyncSession, competition_id: UUID) -> Competition | None:
     row = (
         (await session.execute(select(competition).where(competition.c.id == competition_id)))
@@ -265,21 +353,126 @@ async def insert_event(session: AsyncSession, item: Event) -> None:
     )
 
 
+def _event(row: RowMapping) -> Event:
+    return Event(
+        row["id"],
+        row["competition_id"],
+        row["sport_key"],
+        row["discipline_key"],
+        row["category_id"],
+        Round(row["round"]),
+        row["event_date"],
+    )
+
+
 async def events_of(session: AsyncSession, competition_id: UUID) -> list[Event]:
     rows = await session.execute(
         select(event)
         .where(event.c.competition_id == competition_id)
         .order_by(event.c.event_date, event.c.id)
     )
-    return [
-        Event(
-            row["id"],
-            row["competition_id"],
-            row["sport_key"],
-            row["discipline_key"],
-            row["category_id"],
-            Round(row["round"]),
-            row["event_date"],
+    return [_event(row) for row in rows.mappings()]
+
+
+async def get_event(session: AsyncSession, event_id: UUID) -> Event | None:
+    row = (await session.execute(select(event).where(event.c.id == event_id))).mappings().first()
+    return _event(row) if row else None
+
+
+async def find_event(
+    session: AsyncSession,
+    competition_id: UUID,
+    discipline_key: str,
+    category_id: UUID,
+    round_: Round,
+) -> Event | None:
+    """The competition's event for this discipline, category and round, if it has one."""
+    row = (
+        (
+            await session.execute(
+                select(event)
+                .where(
+                    event.c.competition_id == competition_id,
+                    event.c.discipline_key == discipline_key,
+                    event.c.category_id == category_id,
+                    event.c.round == round_.value,
+                )
+                .order_by(event.c.id)
+                .limit(1)
+            )
         )
-        for row in rows.mappings()
-    ]
+        .mappings()
+        .first()
+    )
+    return _event(row) if row else None
+
+
+# ---------------------------------------------------------------- sources and results
+
+
+async def source_document_for_url(session: AsyncSession, url: str) -> UUID:
+    """The document row for this page, created on first use."""
+    await session.execute(
+        insert(source_document)
+        .values(id=new_id(), kind="url", url=url)
+        .on_conflict_do_nothing(index_elements=["url"], index_where=text("kind = 'url'"))
+    )
+    found: UUID = (
+        await session.execute(
+            select(source_document.c.id).where(
+                source_document.c.kind == "url", source_document.c.url == url
+            )
+        )
+    ).scalar_one()
+    return found
+
+
+def _performance_json(value: Performance | None) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    return {"value": value.value, "unit": value.unit, "direction": value.direction.value}
+
+
+def _performance(stored: dict[str, Any] | None) -> Performance | None:
+    if stored is None:
+        return None
+    return Performance(stored["value"], stored["unit"], Direction(stored["direction"]))
+
+
+async def insert_result(session: AsyncSession, item: Result) -> None:
+    await session.execute(
+        result.insert().values(
+            id=item.id,
+            event_id=item.event_id,
+            athlete_id=item.athlete_id,
+            rank=item.rank,
+            payload=item.payload,
+            schema_version=item.schema_version,
+            performance=_performance_json(item.performance),
+            status=item.status.value,
+            supersedes_id=item.supersedes_id,
+            source_document_id=item.source_document_id,
+            published_by=item.published_by,
+            published_at=item.published_at,
+        )
+    )
+
+
+async def get_result(session: AsyncSession, result_id: UUID) -> Result | None:
+    row = (await session.execute(select(result).where(result.c.id == result_id))).mappings().first()
+    if row is None:
+        return None
+    return Result(
+        id=row["id"],
+        event_id=row["event_id"],
+        athlete_id=row["athlete_id"],
+        rank=row["rank"],
+        payload=row["payload"],
+        schema_version=row["schema_version"],
+        performance=_performance(row["performance"]),
+        status=ResultStatus(row["status"]),
+        supersedes_id=row["supersedes_id"],
+        source_document_id=row["source_document_id"],
+        published_by=row["published_by"],
+        published_at=row["published_at"],
+    )

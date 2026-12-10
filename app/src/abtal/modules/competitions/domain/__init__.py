@@ -1,16 +1,17 @@
-"""The competitions domain: competitions and the events (draws, races) inside them.
+"""The competitions domain: competitions, the events (draws, races) inside them, and results.
 
 The sport catalog (sports, disciplines, categories) comes from the sport plug-ins; a competition
-and its events may only use what the catalog holds. Plain data and rules only.
+and its events may only use what the catalog holds. A result is published once and never changed:
+a correction is a new result that supersedes it (CLAUDE.md invariant). Plain data and rules only.
 """
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
-from abtal.sports.contracts import CompetitionLevel
+from abtal.sports.contracts import CompetitionLevel, JsonObject, Performance, ValidationIssue
 
 __all__ = ["CompetitionLevel"]
 
@@ -40,6 +41,24 @@ class CompetitionNotFoundError(CompetitionsError):
 
 class UnknownInCatalogError(CompetitionsError):
     """A sport, discipline or category the sport plug-ins don't declare."""
+
+
+class EventNotFoundError(CompetitionsError):
+    pass
+
+
+class InvalidResultError(CompetitionsError):
+    """The payload breaks the sport's rules, or the rank is impossible."""
+
+    def __init__(self, issues: list[ValidationIssue]) -> None:
+        self.issues = issues
+        super().__init__("; ".join(f"{i.pointer or '/'}: {i.message}" for i in issues))
+
+
+class ResultStatus(StrEnum):
+    PUBLISHED = "published"
+    SUPERSEDED = "superseded"  # replaced by a correction, which points back at it
+    RETRACTED = "retracted"
 
 
 @dataclass(frozen=True)
@@ -87,6 +106,32 @@ class Event:
 
 
 @dataclass(frozen=True)
+class NewResult:
+    event_id: UUID
+    athlete_id: UUID
+    rank: int | None  # None for a swimmer who was disqualified or didn't finish
+    payload: JsonObject
+    schema_version: int
+    source_url: str  # where a curator can check it (every result points to its source)
+
+
+@dataclass(frozen=True)
+class Result:
+    id: UUID
+    event_id: UUID
+    athlete_id: UUID
+    rank: int | None
+    payload: JsonObject
+    schema_version: int
+    performance: Performance | None
+    status: ResultStatus
+    supersedes_id: UUID | None
+    source_document_id: UUID
+    published_by: str  # the editor's Keycloak subject
+    published_at: datetime
+
+
+@dataclass(frozen=True)
 class CatalogCounts:
     sports: int
     disciplines: int
@@ -102,6 +147,16 @@ def check_new_competition(new: NewCompetition) -> None:
         raise InvalidCompetitionError(
             "country", f"{new.country!r} is not a three-letter code like EGY"
         )
+
+
+def same_competition_name(a: str, b: str) -> bool:
+    """ "National Championships 2026" and "national  championships 2026" name one competition."""
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+
+
+def check_rank(rank: int | None) -> None:
+    if rank is not None and rank < 1:
+        raise InvalidResultError([ValidationIssue("/rank", f"{rank} is not a placing (1 or more)")])
 
 
 def check_event_date(competition: Competition, event_date: date) -> None:
