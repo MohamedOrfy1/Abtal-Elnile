@@ -34,7 +34,8 @@ SPORTS_GROUP = "abtal.sports"
 SOURCES_GROUP = "abtal.sources"
 SUPPORTED_SPORT_CONTRACTS = frozenset({SPORT_CONTRACT_VERSION})
 SUPPORTED_SOURCE_CONTRACTS = frozenset({SOURCE_CONTRACT_VERSION})
-KEY = re.compile(r"^[a-z][a-z0-9_]*$")
+KEY = re.compile(r"^[a-z][a-z0-9_]*$")  # plug-in keys: squash, world_aquatics
+SPEC_KEY = re.compile(r"^[a-z0-9][a-z0-9_]*$")  # discipline and category keys: 100_free_lcm
 CSV_COLUMN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 
 SPORT_MEMBERS = (
@@ -238,8 +239,8 @@ def _spec_problems(
         if not isinstance(spec, spec_type):
             problems.append(f"{kind} {spec!r} is not a {spec_type.__name__}")
             continue
-        if not KEY.fullmatch(spec.key):
-            problems.append(f"{kind} key {spec.key!r} must match {KEY.pattern}")
+        if not SPEC_KEY.fullmatch(spec.key):
+            problems.append(f"{kind} key {spec.key!r} must match {SPEC_KEY.pattern}")
         if spec.key in seen:
             problems.append(f"{kind} key {spec.key!r} is declared twice")
         if not spec.name_ar.strip() or not spec.name_en.strip():

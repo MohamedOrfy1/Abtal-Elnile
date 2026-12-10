@@ -2,7 +2,7 @@
 
 from datetime import date
 from itertools import pairwise
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
 from hypothesis import given, settings
@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from abtal.sports.contracts import RankingInput, RankingKey
 from abtal.sports.registry import build_registry
 from abtal.sports.schemas import example_row, payload_from_row, validate_against
-from abtal.sports.testkit import PayloadCase, SportFixtures
+from abtal.sports.testkit import InvalidPayloadCase, PayloadCase, RankedResult, SportFixtures
 from tests.contract.plugins.cases import SportCase
 
 pytestmark = pytest.mark.contract
@@ -37,6 +37,33 @@ def _ranking_input(case: SportCase, payload_case: PayloadCase) -> RankingInput:
         result_id=uuid5(NAMESPACE_URL, f"{case.plugin.key}/result/{payload_case.name}"),
         performance=performance,
         achieved_on=date(2026, 1, 1),
+        payload=payload_case.payload,
+        schema_version=payload_case.schema_version,
+    )
+
+
+def _discipline(case: SportCase, payload_case: PayloadCase | InvalidPayloadCase) -> str:
+    return payload_case.discipline or case.plugin.disciplines[0].key
+
+
+def _athlete_id(case: SportCase, athlete: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"{case.plugin.key}/athlete/{athlete}")
+
+
+def _ranked_input(
+    case: SportCase, named: dict[str, PayloadCase], n: int, result: RankedResult
+) -> RankingInput:
+    payload_case = named[result.case]
+    performance = case.plugin.performance(payload_case.payload, payload_case.schema_version)
+    assert performance is not None, f"{result.case} has no performance to rank"
+    return RankingInput(
+        athlete_id=_athlete_id(case, result.athlete),
+        result_id=uuid5(
+            NAMESPACE_URL, f"{case.plugin.key}/result/{n}/{result.athlete}/{result.case}"
+        ),
+        performance=performance,
+        achieved_on=result.on,
+        competition_level=result.level,
         payload=payload_case.payload,
         schema_version=payload_case.schema_version,
     )
@@ -76,16 +103,18 @@ def test_valid_fixtures_pass_the_schema_and_the_plugin(sport_case: SportCase) ->
     for payload_case in _fixtures(sport_case).valid:
         schema = plugin.schemas[payload_case.schema_version]
         assert validate_against(schema, payload_case.payload) == [], payload_case.name
-        assert plugin.validate(payload_case.payload, payload_case.schema_version) == [], (
-            payload_case.name
+        issues = plugin.validate(
+            payload_case.payload, payload_case.schema_version, _discipline(sport_case, payload_case)
         )
+        assert issues == [], (payload_case.name, issues)
 
 
 def test_invalid_fixtures_are_rejected_where_expected(sport_case: SportCase) -> None:
     plugin = sport_case.plugin
     assert _fixtures(sport_case).invalid, "ship at least one invalid fixture"
     for bad in _fixtures(sport_case).invalid:
-        pointers = {issue.pointer for issue in plugin.validate(bad.payload, bad.schema_version)}
+        found = plugin.validate(bad.payload, bad.schema_version, _discipline(sport_case, bad))
+        pointers = {issue.pointer for issue in found}
         assert bad.pointers <= pointers, (
             f"{bad.name}: expected issues at {sorted(bad.pointers)}, got {sorted(pointers)}"
         )
@@ -149,7 +178,29 @@ def test_csv_template_example_row_builds_a_valid_payload(sport_case: SportCase) 
     payload, issues = payload_from_row(mapping, example_row(mapping))
 
     assert issues == []
-    assert sport_case.plugin.validate(payload, mapping.schema_version) == []
+    assert mapping.example_discipline in {spec.key for spec in sport_case.plugin.disciplines}
+    assert (
+        sport_case.plugin.validate(payload, mapping.schema_version, mapping.example_discipline)
+        == []
+    )
+
+
+def test_ranking_cases_match_the_fixtures(sport_case: SportCase) -> None:
+    named = _by_name(sport_case)
+    for ranking in _fixtures(sport_case).rankings:
+        entries = [
+            _ranked_input(sport_case, named, n, result) for n, result in enumerate(ranking.results)
+        ]
+        ranked = sport_case.plugin.rank(entries, _key(sport_case))
+        athletes = {_athlete_id(sport_case, r.athlete): r.athlete for r in ranking.results}
+        actual = [(entry.rank, athletes[entry.athlete_id]) for entry in ranked]
+        # Tied athletes may come in any (stable) order, so compare the multiset of (rank, athlete).
+        assert sorted(actual) == sorted(ranking.expected), ranking.name
+        assert [rank for rank, _ in actual] == sorted(rank for rank, _ in actual), "best first"
+        best = {entry.result_id for entry in entries}
+        assert all(entry.best_result_id in best for entry in ranked), (
+            "best_result_id must be one of the inputs"
+        )
 
 
 def test_match_fixtures(sport_case: SportCase) -> None:

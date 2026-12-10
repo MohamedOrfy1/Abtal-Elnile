@@ -32,12 +32,14 @@ from abtal.sports.contracts import (
     StagedResultIn,
     ValidationIssue,
 )
-from abtal.sports.ranking import calendar_year_season, standard_ranking
+from abtal.sports.ranking import best_per_athlete, calendar_year_season, standard_ranking
 from abtal.sports.schemas import JSON_SCHEMA_DIALECT, validate_against
 from abtal.sports.testkit import (
     InvalidPayloadCase,
     ParseCase,
     PayloadCase,
+    RankedResult,
+    RankingCase,
     RecordCase,
     SeasonCase,
     SourceFixtures,
@@ -76,7 +78,9 @@ class ExampleSprint:
     current_schema_version = 2
     match_schemas = None
 
-    def validate(self, payload: JsonObject, schema_version: int) -> list[ValidationIssue]:
+    def validate(
+        self, payload: JsonObject, schema_version: int, discipline: str
+    ) -> list[ValidationIssue]:
         schema = self.schemas.get(schema_version)
         if schema is None:
             return [ValidationIssue("", f"unknown schema version {schema_version}")]
@@ -102,7 +106,7 @@ class ExampleSprint:
         return calendar_year_season(event_date)
 
     def rank(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]:
-        return standard_ranking(entries)
+        return standard_ranking(best_per_athlete(entries))
 
     def is_record(self, candidate: RankingInput, current: RankingInput | None) -> bool:
         return current is None or candidate.performance.beats(current.performance)
@@ -115,6 +119,7 @@ class ExampleSprint:
                 CsvColumn("time_ms", CsvType.INT, required=False, example="11230"),
                 CsvColumn("reaction_ms", CsvType.INT, required=False, example="152"),
             ),
+            example_discipline="sprint_100m",
         )
 
 
@@ -202,6 +207,18 @@ SPORT_FIXTURES = SportFixtures(
         RecordCase(candidate="fast", current="steady", is_record=True),
         RecordCase(candidate="steady", current="fast", is_record=False),
         RecordCase(candidate="steady", current=None, is_record=True),
+    ),
+    rankings=(
+        RankingCase(
+            "each athlete's best time counts",
+            results=(
+                RankedResult("mona", "steady"),
+                RankedResult("mona", "fast"),
+                RankedResult("salma", "first_format"),
+                RankedResult("hana", "steady"),
+            ),
+            expected=((1, "mona"), (2, "hana"), (3, "salma")),
+        ),
     ),
 )
 
