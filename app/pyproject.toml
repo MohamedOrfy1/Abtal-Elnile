@@ -162,7 +162,6 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 
 # ---------------------------------------------------------------- import-linter
 # Never weaken these contracts to make code pass (CLAUDE.md).
-# Cross-module layering (which module sits above which) is added in build step 7.
 [tool.importlinter]
 root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 include_external_packages = true
@@ -180,6 +179,16 @@ layers = [
 
 [[tool.importlinter.contracts]]
 name = "Module layers: api -> service -> repository -> domain"
+[[tool.importlinter.contracts]]
+# Modules in one layer share IDs, not calls (domain model: "Modules").
+name = "Modules: public_api -> curation | rankings | search -> athletes | competitions"
+type = "layers"
+layers = [
+    "abtal.modules.public_api",
+    "abtal.modules.curation | abtal.modules.rankings | abtal.modules.search",
+    "abtal.modules.athletes | abtal.modules.competitions",
+]
+
 type = "layers"
 containers = [
     "abtal.modules.athletes",
