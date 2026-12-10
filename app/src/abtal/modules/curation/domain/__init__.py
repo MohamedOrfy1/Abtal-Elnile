@@ -26,6 +26,7 @@ from abtal.sports.contracts import (
     SportPlugin,
     ValidationIssue,
 )
+from abtal.sports.contracts import EventRound as EventRound  # one set of rounds, from the kernel
 from abtal.sports.schemas import payload_from_row, validate_against
 
 
@@ -53,13 +54,6 @@ class MatchStatus(StrEnum):
     SUGGESTED = "suggested"  # likely athletes listed as candidates; a curator confirms
     CONFIRMED = "confirmed"  # an existing athlete, confirmed by a curator or a linked source ID
     NEW = "new"  # a curator created a new athlete for this row
-
-
-class EventRound(StrEnum):
-    HEAT = "heat"
-    SEMI = "semi"
-    FINAL = "final"
-    DRAW = "draw"
 
 
 # ---------------------------------------------------------------- errors

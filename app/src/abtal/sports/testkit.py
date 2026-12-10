@@ -115,7 +115,8 @@ class ParseCase:
 @dataclass(frozen=True)
 class SourceFixtures:
     source: str
-    since: date  # passed to plan()
+    since: date  # passed to plan(), with until
+    until: date
     pages: Mapping[str, RawDocument]  # saved responses by URL, served by a fake client
     parse_cases: tuple[ParseCase, ...]
 

@@ -130,8 +130,9 @@ class ExampleResultsSource:
     rate_limit = RateLimit(requests=1, per_seconds=2.0)
     base_url = "https://results.example/api"
 
-    def plan(self, since: date) -> Iterable[FetchTask]:
-        return [FetchTask(f"{self.base_url}/results?since={since.isoformat()}", "results")]
+    def plan(self, since: date, until: date) -> Iterable[FetchTask]:
+        window = f"since={since.isoformat()}&until={until.isoformat()}"
+        return [FetchTask(f"{self.base_url}/results?{window}", "results")]
 
     def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument:
         return http.get(task.url)
@@ -147,7 +148,9 @@ class ExampleResultsSource:
                 event=EventIn(
                     "Example Open", date.fromisoformat(row["date"]), "sprint_100m", row["category"]
                 ),
-                athlete=AthleteIn(name_en=row["athlete"], external_id=row["licence"]),
+                athlete=AthleteIn(
+                    name_en=row["athlete"], nation="EGY", external_id=f"example:{row['licence']}"
+                ),
                 rank=int(row["rank"]) if row["rank"] else None,
                 payload=payload,
                 schema_version=2,
@@ -222,7 +225,7 @@ SPORT_FIXTURES = SportFixtures(
     ),
 )
 
-_PAGE_URL = "https://results.example/api/results?since=2026-01-01"
+_PAGE_URL = "https://results.example/api/results?since=2026-01-01&until=2026-03-31"
 _PAGE = RawDocument(
     url=_PAGE_URL,
     status=200,
@@ -239,6 +242,7 @@ _EVENT = EventIn("Example Open", date(2026, 3, 14), "sprint_100m", "senior_women
 SOURCE_FIXTURES = SourceFixtures(
     source="example_results",
     since=date(2026, 1, 1),
+    until=date(2026, 3, 31),
     pages={_PAGE_URL: _PAGE},
     parse_cases=(
         ParseCase(
@@ -249,7 +253,7 @@ SOURCE_FIXTURES = SourceFixtures(
                     "example_results:e1:EGY-0042",
                     _PAGE_URL,
                     _EVENT,
-                    AthleteIn(name_en="Mariam Adel", external_id="EGY-0042"),
+                    AthleteIn(name_en="Mariam Adel", nation="EGY", external_id="example:EGY-0042"),
                     1,
                     {"status": "ok", "time_ms": 11230},
                     2,
@@ -258,7 +262,7 @@ SOURCE_FIXTURES = SourceFixtures(
                     "example_results:e1:EGY-0077",
                     _PAGE_URL,
                     _EVENT,
-                    AthleteIn(name_en="Nour Samy", external_id="EGY-0077"),
+                    AthleteIn(name_en="Nour Samy", nation="EGY", external_id="example:EGY-0077"),
                     None,
                     {"status": "dnf"},
                     2,
