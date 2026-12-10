@@ -34,6 +34,7 @@ from abtal.modules.competitions.domain import (
 from abtal.platform.events import Actor, new_event
 from abtal.platform.ids import new_id
 from abtal.platform.unit_of_work import UnitOfWork
+from abtal.sports.contracts import RankingInput
 from abtal.sports.registry import PluginRegistry
 
 # The module's public interface: these functions and the types they take, return and raise.
@@ -58,6 +59,7 @@ __all__ = [
     "Round",
     "UnknownInCatalogError",
     "add_event",
+    "category_id_of",
     "create_competition",
     "events_of",
     "find_or_create_competition",
@@ -65,6 +67,7 @@ __all__ = [
     "get_competition",
     "get_result",
     "publish_result",
+    "ranking_inputs",
     "sync_catalog",
 ]
 
@@ -224,6 +227,21 @@ async def publish_result(
 
 async def get_result(uow: UnitOfWork, result_id: UUID) -> Result | None:
     return await repo.get_result(uow.session, result_id)
+
+
+async def ranking_inputs(
+    uow: UnitOfWork, sport_key: str, discipline_key: str, category_key: str
+) -> list[RankingInput]:
+    """Every published result with a performance in this discipline and category, all seasons,
+    oldest first. Retracted and superseded results are left out."""
+    return await repo.ranking_inputs(uow.session, sport_key, discipline_key, category_key)
+
+
+async def category_id_of(uow: UnitOfWork, sport_key: str, category_key: str) -> UUID:
+    found = await repo.category_id(uow.session, sport_key, category_key)
+    if found is None:
+        raise UnknownInCatalogError(f"{sport_key} has no category {category_key!r}")
+    return found
 
 
 async def get_competition(uow: UnitOfWork, competition_id: UUID) -> Competition:
