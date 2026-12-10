@@ -26,7 +26,7 @@ abtal-elnile/
 │   │   └── main.py            # one image, five run modes: api | worker | relay | adapter | migrate
 │   ├── plugins/
 │   │   ├── sport_squash/  sport_swimming/  sport_weightlifting/  sport_pentathlon/
-│   │   └── source_squashinfo/  source_world_aquatics/  source_iwf/  source_uipm/
+│   │   └── source_wikipedia_squash/  (one more per source, each after its terms check)
 │   ├── tests/                 # unit/ integration/ contract/ e2e/ chaos/
 │   ├── Dockerfile
 │   └── pyproject.toml         # uv, ruff, mypy, import-linter, pytest config
