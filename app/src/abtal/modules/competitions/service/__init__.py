@@ -31,6 +31,7 @@ from abtal.modules.competitions.domain import (
     ResultNotPublishedError,
     ResultStatus,
     Round,
+    SourceSnapshot,
     UnknownInCatalogError,
     check_event_date,
     check_new_competition,
@@ -67,6 +68,7 @@ __all__ = [
     "ResultNotPublishedError",
     "ResultStatus",
     "Round",
+    "SourceSnapshot",
     "UnknownInCatalogError",
     "add_event",
     "category_id_of",
@@ -79,6 +81,7 @@ __all__ = [
     "get_result",
     "publish_result",
     "ranking_inputs",
+    "record_snapshot",
     "retract_result",
     "sync_catalog",
 ]
@@ -188,6 +191,12 @@ async def find_or_create_event(
     return await add_event(uow, competition_id, new, actor)
 
 
+async def record_snapshot(uow: UnitOfWork, snapshot: SourceSnapshot) -> UUID:
+    """The source document for a page an adapter fetched and stored; the same stored copy is
+    always the same document. Results read from the page point to it when published."""
+    return await repo.snapshot_document(uow.session, snapshot)
+
+
 async def publish_result(
     uow: UnitOfWork, plugins: PluginRegistry, new: NewResult, actor: Actor
 ) -> Result:
@@ -211,7 +220,8 @@ async def publish_result(
         performance=sport.performance(new.payload, new.schema_version),
         status=ResultStatus.PUBLISHED,
         supersedes_id=None,
-        source_document_id=await repo.source_document_for_url(uow.session, new.source_url),
+        source_document_id=new.source_document_id
+        or await repo.source_document_for_url(uow.session, new.source_url),
         published_by=actor.id,
         published_at=datetime.now(UTC),
     )
