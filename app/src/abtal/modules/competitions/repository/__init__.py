@@ -171,10 +171,22 @@ result = Table(
     Column("source_document_id", Uuid, ForeignKey("source_document.id"), nullable=False),
     Column("published_by", Text, nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=False),
+    Column("retraction_reason", Text),
     *timestamps(),
     CheckConstraint("status IN ('published', 'superseded', 'retracted')", name="status"),
     CheckConstraint("rank IS NULL OR rank >= 1", name="rank_is_a_placing"),
     CheckConstraint("schema_version >= 1", name="schema_version"),
+    CheckConstraint(
+        "(status = 'retracted') = (retraction_reason IS NOT NULL)", name="retraction_has_reason"
+    ),
+    CheckConstraint("supersedes_id <> id", name="supersedes_another"),
+    # A result is corrected at most once: its correction is corrected in turn, forming a chain.
+    Index(
+        "uq_result_supersedes_id",
+        "supersedes_id",
+        unique=True,
+        postgresql_where=text("supersedes_id IS NOT NULL"),
+    ),
 )
 
 
@@ -511,8 +523,27 @@ async def ranking_inputs(
     return inputs
 
 
-async def get_result(session: AsyncSession, result_id: UUID) -> Result | None:
-    row = (await session.execute(select(result).where(result.c.id == result_id))).mappings().first()
+async def set_result_status(
+    session: AsyncSession,
+    result_id: UUID,
+    status: ResultStatus,
+    *,
+    retraction_reason: str | None = None,
+) -> None:
+    """Move a result on (published → superseded or retracted); the trigger allows nothing else."""
+    await session.execute(
+        update(result)
+        .where(result.c.id == result_id)
+        .values(status=status.value, retraction_reason=retraction_reason, updated_at=func.now())
+    )
+
+
+async def get_result(
+    session: AsyncSession, result_id: UUID, *, for_update: bool = False
+) -> Result | None:
+    query = select(result).where(result.c.id == result_id)
+    rows = await session.execute(query.with_for_update() if for_update else query)
+    row = rows.mappings().first()
     if row is None:
         return None
     return Result(
@@ -528,4 +559,5 @@ async def get_result(session: AsyncSession, result_id: UUID) -> Result | None:
         source_document_id=row["source_document_id"],
         published_by=row["published_by"],
         published_at=row["published_at"],
+        retraction_reason=row["retraction_reason"],
     )

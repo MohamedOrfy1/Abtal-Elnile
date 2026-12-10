@@ -55,6 +55,15 @@ class InvalidResultError(CompetitionsError):
         super().__init__("; ".join(f"{i.pointer or '/'}: {i.message}" for i in issues))
 
 
+class ResultNotFoundError(CompetitionsError):
+    pass
+
+
+class ResultNotPublishedError(CompetitionsError):
+    """Only a published result can be corrected or retracted: a superseded one was replaced (act on
+    its correction instead), and a retracted one is withdrawn for good."""
+
+
 class ResultStatus(StrEnum):
     PUBLISHED = "published"
     SUPERSEDED = "superseded"  # replaced by a correction, which points back at it
@@ -116,6 +125,16 @@ class NewResult:
 
 
 @dataclass(frozen=True)
+class ResultCorrection:
+    """The corrected result in full: its rank and payload (and new evidence, if any). It is
+    published as a new result that supersedes the old one, which never changes."""
+
+    rank: int | None
+    payload: JsonObject
+    source_url: str | None = None  # None keeps the old result's source
+
+
+@dataclass(frozen=True)
 class Result:
     id: UUID
     event_id: UUID
@@ -129,6 +148,7 @@ class Result:
     source_document_id: UUID
     published_by: str  # the editor's Keycloak subject
     published_at: datetime
+    retraction_reason: str | None = None
 
 
 @dataclass(frozen=True)

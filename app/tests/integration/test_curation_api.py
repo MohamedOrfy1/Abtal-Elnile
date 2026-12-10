@@ -252,3 +252,76 @@ async def test_an_unknown_staged_result_is_not_found(client: TestClient) -> None
     )
 
     assert_problem(response, 404, "not-found")
+
+
+# ---------------------------------------------------------------- corrections and retractions
+
+
+async def published_result(client: TestClient, db: Database, plugins: PluginRegistry) -> str:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    new_athlete(client, row["id"])
+    client.post(f"/curation/v1/staged-results/{row['id']}/verify", headers=auth(EDITOR))
+    body = client.post(
+        "/curation/v1/publications", json={"staged_result_ids": [row["id"]]}, headers=auth(EDITOR)
+    ).json()
+    result_id: str = body["items"][0]["result_id"]
+    return result_id
+
+
+async def test_an_editor_corrects_then_retracts_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    original = await published_result(client, db, plugins)
+    correction = {"rank": 1, "payload": {"placement_round": "SF"}, "reason": "wrong round"}
+
+    corrected = client.post(
+        f"/curation/v1/results/{original}/corrections", json=correction, headers=auth(EDITOR)
+    )
+    retracted = client.post(
+        f"/curation/v1/results/{corrected.json()['id']}/retraction",
+        json={"reason": "event annulled"},
+        headers=auth(OTHER_EDITOR),
+    )
+    again = client.post(
+        f"/curation/v1/results/{original}/retraction",
+        json={"reason": "x"},
+        headers=auth(EDITOR),
+    )
+
+    assert corrected.status_code == 201, corrected.text
+    body = corrected.json()
+    assert (body["supersedes_id"], body["status"], body["payload"]) == (
+        original,
+        "published",
+        {"placement_round": "SF"},
+    )
+    assert body["performance"] == {"value": 3, "unit": "placement", "direction": "lower_is_better"}
+    assert retracted.status_code == 200, retracted.text
+    assert (retracted.json()["status"], retracted.json()["retraction_reason"]) == (
+        "retracted",
+        "event annulled",
+    )
+    assert_problem(again, 409, "invalid-transition")
+
+
+async def test_curators_cannot_correct_results(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    original = await published_result(client, db, plugins)
+    correction = {"rank": 2, "payload": {"placement_round": "F"}, "reason": "wrong"}
+
+    response = client.post(
+        f"/curation/v1/results/{original}/corrections", json=correction, headers=auth(CURATOR)
+    )
+
+    assert_problem(response, 403, "role-required")
+
+
+async def test_correcting_an_unknown_result_is_not_found(client: TestClient) -> None:
+    response = client.post(
+        "/curation/v1/results/0193f1c4-0000-7000-8000-000000000001/retraction",
+        json={"reason": "x"},
+        headers=auth(EDITOR),
+    )
+
+    assert_problem(response, 404, "not-found")

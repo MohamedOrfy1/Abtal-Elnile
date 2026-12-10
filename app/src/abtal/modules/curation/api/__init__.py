@@ -66,6 +66,12 @@ _PROBLEMS: dict[type[Exception], tuple[int, str, str]] = {
         "The competition details are not valid",
     ),
     competitions.UnknownInCatalogError: (422, "unknown-in-catalog", "Not in the sport catalog"),
+    competitions.ResultNotFoundError: (404, "not-found", "Not found"),
+    competitions.ResultNotPublishedError: (
+        409,
+        "invalid-transition",
+        "Not possible in the current state",
+    ),
     UnknownPluginError: (422, "unknown-sport", "That sport's plug-in is not installed"),
 }
 
@@ -311,6 +317,72 @@ class PublicationIn(BaseModel):
     staged_result_ids: list[UUID] = Field(min_length=1, max_length=curation.MAX_PUBLICATION)
 
 
+class PerformanceOut(BaseModel):
+    value: float
+    unit: str = Field(examples=["ms", "placement", "points"])
+    direction: Literal["higher_is_better", "lower_is_better"]
+
+
+class ResultOut(BaseModel):
+    id: UUID
+    event_id: UUID
+    athlete_id: UUID
+    rank: int | None
+    payload: dict[str, Any]
+    schema_version: int
+    performance: PerformanceOut | None
+    status: Literal["published", "superseded", "retracted"]
+    supersedes_id: UUID | None = Field(description="The result this one corrects")
+    source_document_id: UUID
+    published_by: str
+    published_at: datetime
+    retraction_reason: str | None
+
+    @classmethod
+    def of(cls, result: competitions.Result) -> "ResultOut":
+        performance = result.performance
+        return cls(
+            id=result.id,
+            event_id=result.event_id,
+            athlete_id=result.athlete_id,
+            rank=result.rank,
+            payload=result.payload,
+            schema_version=result.schema_version,
+            performance=None
+            if performance is None
+            else PerformanceOut(
+                value=performance.value,
+                unit=performance.unit,
+                direction=performance.direction.value,
+            ),
+            status=result.status.value,
+            supersedes_id=result.supersedes_id,
+            source_document_id=result.source_document_id,
+            published_by=result.published_by,
+            published_at=result.published_at,
+            retraction_reason=result.retraction_reason,
+        )
+
+
+class CorrectionIn(BaseModel):
+    """The corrected result in full: send the rank and payload even if only one changes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rank: int | None = Field(ge=1, description="null for a result without a placing (DSQ)")
+    payload: dict[str, Any]
+    source_url: str | None = Field(
+        default=None, description="New evidence; leave out to keep the old result's source"
+    )
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RetractionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 class PublishProblem(BaseModel):
     type: str
     title: str
@@ -468,3 +540,37 @@ async def publish(
     items = [PublicationItem.of(o) for o in outcomes]
     published = sum(item.status == "published" for item in items)
     return PublicationOut(published=published, failed=len(items) - published, items=items)
+
+
+@router.post(
+    "/results/{result_id}/corrections",
+    status_code=status.HTTP_201_CREATED,
+    summary="Publish a corrected result superseding this one (editors)",
+)
+async def correct_result(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, result_id: UUID, body: CorrectionIn
+) -> ResultOut:
+    correction = competitions.ResultCorrection(body.rank, body.payload, body.source_url)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            corrected = await curation.correct_result(
+                uow,
+                plugins,
+                result_id,
+                correction=correction,
+                reason=body.reason,
+                principal=principal,
+            )
+    return ResultOut.of(corrected)
+
+
+@router.post("/results/{result_id}/retraction", summary="Retract a published result (editors)")
+async def retract_result(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, result_id: UUID, body: RetractionIn
+) -> ResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            retracted = await curation.retract_result(
+                uow, plugins, result_id, body.reason, principal
+            )
+    return ResultOut.of(retracted)
