@@ -43,7 +43,13 @@ from abtal.modules.competitions.domain import (
 )
 from abtal.platform.db import metadata, timestamps
 from abtal.platform.ids import new_id
-from abtal.sports.contracts import CategorySpec, Direction, DisciplineSpec, Performance
+from abtal.sports.contracts import (
+    CategorySpec,
+    Direction,
+    DisciplineSpec,
+    Performance,
+    RankingInput,
+)
 
 sport = Table(
     "sport",
@@ -158,7 +164,8 @@ result = Table(
     Column("rank", Integer),
     Column("payload", JSONB, nullable=False),
     Column("schema_version", Integer, nullable=False),
-    Column("performance", JSONB),  # {value, unit, direction}; null when there is none (DNF)
+    # {value, unit, direction}; SQL NULL (not JSON null) when there is none, e.g. a DNF.
+    Column("performance", JSONB(none_as_null=True)),
     Column("status", Text, nullable=False),
     Column("supersedes_id", Uuid, ForeignKey("result.id")),
     Column("source_document_id", Uuid, ForeignKey("source_document.id"), nullable=False),
@@ -456,6 +463,52 @@ async def insert_result(session: AsyncSession, item: Result) -> None:
             published_at=item.published_at,
         )
     )
+
+
+async def ranking_inputs(
+    session: AsyncSession, sport_key: str, discipline_key: str, category_key: str
+) -> list[RankingInput]:
+    """Every published result with a performance in this discipline and category, all seasons,
+    oldest first: what rankings and records are computed from."""
+    rows = await session.execute(
+        select(
+            result.c.id,
+            result.c.athlete_id,
+            result.c.performance,
+            result.c.payload,
+            result.c.schema_version,
+            event.c.event_date,
+            competition.c.level,
+        )
+        .join(event, result.c.event_id == event.c.id)
+        .join(competition, event.c.competition_id == competition.c.id)
+        .join(category, event.c.category_id == category.c.id)
+        .where(
+            event.c.sport_key == sport_key,
+            event.c.discipline_key == discipline_key,
+            category.c.key == category_key,
+            result.c.status == "published",
+            func.jsonb_typeof(result.c.performance) == "object",
+        )
+        .order_by(event.c.event_date, result.c.id)
+    )
+    inputs = []
+    for row in rows.mappings():
+        performance = _performance(row["performance"])
+        if performance is None:  # excluded by the query; keeps the type checker sure
+            continue
+        inputs.append(
+            RankingInput(
+                athlete_id=row["athlete_id"],
+                result_id=row["id"],
+                performance=performance,
+                achieved_on=row["event_date"],
+                competition_level=CompetitionLevel(row["level"]),
+                payload=row["payload"],
+                schema_version=row["schema_version"],
+            )
+        )
+    return inputs
 
 
 async def get_result(session: AsyncSession, result_id: UUID) -> Result | None:

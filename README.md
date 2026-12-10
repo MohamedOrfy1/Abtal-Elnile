@@ -60,7 +60,7 @@ One image, five run modes, one per workload (ADR-001):
 | Command | What it runs | Ready when |
 | --- | --- | --- |
 | `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | Postgres answers |
-| `abtal worker` | Event consumers (today: `csv_import`, which stages uploaded CSVs) | Postgres and RabbitMQ answer |
+| `abtal worker` | Event consumers: `csv_import` stages uploaded CSVs; `rankings` and `records` rebuild read models when results are published | Postgres and RabbitMQ answer |
 | `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
 | `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | (a Job: no probes) |
 | `abtal migrate` | Alembic upgrade to head, then the sport catalog from the plug-ins, as a PreSync Job before each deploy | (a Job: no probes) |
@@ -135,6 +135,11 @@ Business modules live in `app/src/abtal/modules/`. Each has four layers, `api` â
   - A curator confirms the athlete or creates a new one; an editor other than the uploader verifies; an editor publishes. Each publication is its own transaction, so one bad row doesn't block the rest.
   - Publishing finds or creates the competition (by sport and English name, widening its dates) and the event, then the competitions module stores the result, checked again by the plug-in, and records `result.published.v1`.
   - Every action is in the append-only `audit_log`, in the same transaction.
+- **rankings**: national rankings and national records, read models rebuilt by the worker (build step 9).
+  - The `rankings` and `records` consumers each have their own queue bound to `result.#`. Every `result.*` event names the rankings it can change (`ranking_keys`); each one is rebuilt from scratch from the published results, under a Postgres advisory lock, so a redelivered or out-of-order event is harmless and corrections and retractions will take the same path.
+  - A ranking takes every published result with a performance in its season (by the plug-in's `season_of`) and applies the plug-in's `rank`: swimming's best time, squash's points table. Retracted and superseded results drop out.
+  - A record history replays every published result in date order; each one the plug-in's `is_record` says beats the record so far becomes the next record (swimming: strictly faster; squash keeps none). The last is current: a partial unique index allows one current record per key.
+  - Each rebuild logs `lag_s`, the time from the event to the rebuilt read model (FR-10 asks for under 60 seconds). Public reads (`/v1/rankings`, `/v1/records`) arrive with the public API.
 - **Results** (competitions module) never change once published: a trigger refuses any edit to what a result says, and its status only moves on to superseded or retracted.
 
 Changes other modules care about record their event in the same transaction: `athlete.updated.v1`, `competition.updated.v1`, `result.published.v1`, `ingestion.batch_uploaded.v1`, `ingestion.batch_completed.v1`. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
