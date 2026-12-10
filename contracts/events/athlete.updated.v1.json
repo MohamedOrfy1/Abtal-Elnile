@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/contracts/events/athlete.updated.v1",
+  "title": "athlete.updated.v1: an athlete was registered, or their names, aliases, photo or affiliations changed",
+  "description": "The whole message on abtal.events, routed by event_type. Consumers ignore fields they don't know, so producers may add fields without a new version.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "actor",
+    "trace_context",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "const": "athlete.updated.v1"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "system"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "trace_context": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "athlete_id",
+        "changed_fields"
+      ],
+      "properties": {
+        "athlete_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "changed_fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "name_ar",
+              "name_en",
+              "gender",
+              "birth_date",
+              "governorate",
+              "photo",
+              "aliases",
+              "affiliations"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
