@@ -123,12 +123,16 @@ image-check tag="abtal:dev": (image tag) up
     test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
     plugins=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sports)))' 2>/dev/null | tail -n1)
     test "$plugins" = "squash,swimming" && echo "plug-ins installed: $plugins"
+    sources=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sources)))' 2>/dev/null | tail -n1)
+    test "$sources" = "wikipedia_squash" && echo "source plug-ins installed: $sources"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
     probe api
     probe worker
     probe relay
     status=0; docker run --rm {{tag}} adapter no-such-source >/dev/null 2>&1 || status=$?
     test "$status" -eq 2 && echo "adapter with an unknown source exits 2"
+    status=0; docker run --rm {{tag}} adapter wikipedia_squash >/dev/null 2>&1 || status=$?
+    test "$status" -eq 3 && echo "adapter without a contact exits 3 (nothing fetched)"
 
 # End-to-end tests against the local stack, started if needed (extra args go to pytest)
 e2e *args: up
