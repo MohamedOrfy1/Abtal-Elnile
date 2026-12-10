@@ -15,7 +15,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import select, update
-from tests.integration.helpers import eventually
 
 from abtal.platform.db import Database
 from abtal.platform.events import Actor, EventEnvelope, new_event
@@ -24,6 +23,7 @@ from abtal.platform.messaging import EVENTS_EXCHANGE, RabbitEventPublisher
 from abtal.platform.outbox import outbox
 from abtal.platform.relay import OutboxRelay
 from abtal.platform.unit_of_work import unit_of_work
+from tests.integration.helpers import eventually
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 

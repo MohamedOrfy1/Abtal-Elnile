@@ -7,10 +7,13 @@
 - ``abtal migrate``: Alembic upgrade to head, as an Argo CD PreSync Job.
 
 ``api``, ``worker`` and ``relay`` serve ``/health/live`` and ``/health/ready`` for their probes.
+Every mode except ``migrate`` loads the plug-in registry first and refuses to start if a plug-in
+fails its checks (ADR-001).
 """
 
 import argparse
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
@@ -23,38 +26,59 @@ from abtal.platform import db
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry, install_globally
+from abtal.sports.registry import PluginLoadError, PluginRegistry, load_registry
 from abtal.workers import relay, worker
 
 logger = structlog.get_logger(__name__)
 
 
-def _bootstrap(service_name: str) -> tuple[Settings, Telemetry, db.Database]:
-    """Per-process setup for a served run mode: logging, global telemetry, the database."""
+@dataclass(frozen=True)
+class _Process:
+    settings: Settings
+    telemetry: Telemetry
+    database: db.Database
+    plugins: PluginRegistry
+
+
+def _plugins() -> PluginRegistry:
+    """The plug-in registry, or exit 1 after logging every problem (a broken deploy stops here)."""
+    try:
+        return load_registry()
+    except PluginLoadError as exc:
+        logger.error("plugins.invalid", problems=list(exc.problems))
+        raise SystemExit(1) from exc
+
+
+def _bootstrap(service_name: str) -> _Process:
+    """Per-process setup for a served run mode: logging, telemetry, plug-ins, the database."""
     settings = Settings()
     configure_logging(settings)
     telemetry = create_telemetry(settings, service_name)
     install_globally(telemetry)
+    plugins = _plugins()
     database = db.Database.from_settings(settings)
     db.instrument(database, telemetry)
-    return settings, telemetry, database
+    return _Process(settings, telemetry, database, plugins)
 
 
 # uvicorn factories: they run in the serving process, including under --reload.
 
 
 def api_app() -> FastAPI:
-    settings, telemetry, database = _bootstrap(app.SERVICE_NAME)
-    return app.create_app(settings, telemetry, database=database)
+    p = _bootstrap(app.SERVICE_NAME)
+    return app.create_app(p.settings, p.telemetry, database=p.database, plugins=p.plugins)
 
 
 def worker_app() -> FastAPI:
-    settings, telemetry, database = _bootstrap(worker.SERVICE_NAME)
-    return workers.create_worker_app(settings, telemetry, database=database)
+    p = _bootstrap(worker.SERVICE_NAME)
+    return workers.create_worker_app(
+        p.settings, p.telemetry, database=p.database, plugins=p.plugins
+    )
 
 
 def relay_app() -> FastAPI:
-    settings, telemetry, database = _bootstrap(relay.SERVICE_NAME)
-    return workers.create_relay_app(settings, telemetry, database=database)
+    p = _bootstrap(relay.SERVICE_NAME)
+    return workers.create_relay_app(p.settings, p.telemetry, database=p.database)
 
 
 def _serve(factory: str, settings: Settings, args: argparse.Namespace) -> None:
@@ -77,7 +101,7 @@ def _run_adapter(settings: Settings, source: str) -> int:
     telemetry = create_telemetry(settings, adapter_runner.SERVICE_NAME)
     install_globally(telemetry)
     try:
-        return adapter_runner.run(source, telemetry.tracer_provider)
+        return adapter_runner.run(source, _plugins(), telemetry.tracer_provider)
     finally:
         telemetry.shutdown()
 
