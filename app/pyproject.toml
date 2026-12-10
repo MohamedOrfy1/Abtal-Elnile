@@ -95,6 +95,8 @@ ignore = [
 "tools/**" = ["T20"]
 # The registry inspects plug-in objects it can't trust yet: Any is the honest type there.
 "src/abtal/sports/registry.py" = ["ANN401"]
+# Arabic letters on purpose: ruff takes some for look-alike Latin ones.
+"src/abtal/platform/names.py" = ["RUF001", "RUF002"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
