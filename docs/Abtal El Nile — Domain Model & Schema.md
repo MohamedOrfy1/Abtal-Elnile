@@ -95,8 +95,8 @@ Placements in the event (winner, runner-up, quarter-finalist) are results and fe
 
 | Table | Key columns | Constraints and notes |
 | --- | --- | --- |
-| `ranking_entry` | `sport_key`, `discipline_key`, `category_id`, `season`, `rank`, `athlete_id`, `best_result_id`, `performance`, `computed_at` | Rebuilt per ranking by the sport plug-in; never written by hand |
-| `national_record` | `sport_key`, `discipline_key`, `category_id`, `condition`, `result_id`, `athlete_id`, `performance`, `set_on`, `is_current` | One current record per key (partial unique index); old rows are the record history. `condition` covers pool length and similar |
+| `ranking_entry` | `sport_key`, `discipline_key`, `category_id`, `season`, `rank`, `athlete_id`, `best_result_id`, `performance`, `computed_at` | Rebuilt per ranking by the sport plug-in; never written by hand. Primary key (sport, discipline, category, season, athlete) |
+| `national_record` | `sport_key`, `discipline_key`, `category_id`, `condition`, `result_id`, `athlete_id`, `performance`, `set_on`, `is_current` | One current record per key (partial unique index); old rows are the record history. `condition` covers pool length and similar; empty in v1, since swimming's disciplines already name the course |
 
 **Platform and API**
 
@@ -198,6 +198,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 ## Decisions
 
 - **Events contain matches.** A competition holds events (for example men's singles); an event holds matches and the final placements. Placements are results and feed rankings; matches feed head-to-head history. The same structure covers pentathlon's fencing elimination bouts.
+- **Rankings and records are rebuilt, not patched.** Each `result.*` event names the rankings it can change; the worker recomputes each one, and each record's history, from every published result, under an advisory lock. Rebuilding is idempotent, ignores event order, and makes corrections and retractions the same operation as publishing. A record history replays results in date order (then publication order within a day), so a record set and beaten on the same day is only kept if it was published first.
 - **Seasons are calendar years** (January to December) for all four sports in v1. Each plug-in's `season_of()` can change this later without touching the core. Records are all-time.
 - **UIPM publishes points per discipline.** Result pages list the total plus points and raw performance for each discipline (fencing, obstacle or riding, swimming, laser run). Older events use other formats (riding, or separate running and shooting), so the pentathlon plug-in ships one schema version per format.
 - **Athlete matching:**
