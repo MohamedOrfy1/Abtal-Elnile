@@ -1,5 +1,6 @@
-"""The curation slice with real Keycloak tokens (build step 8): a curator uploads and matches, an
-editor verifies and publishes, and ``result.published.v1`` lands in the outbox.
+"""The curation slice with real Keycloak tokens (build steps 8 and 10): a curator uploads and
+matches, an editor verifies and publishes, then corrects and retracts, and each step's event lands
+in the outbox.
 
 The API runs in-process against the compose stack's Postgres, in a database of its own
 (``abtal_e2e``, recreated per run) so the local data is left alone. The worker's part, staging the
@@ -89,12 +90,14 @@ async def _stage(url: str, batch_id: UUID) -> None:
         await database.dispose()
 
 
-async def _published_events(url: str) -> list[str]:
+async def _result_events(url: str) -> list[str]:
     database = Database(url)
     try:
         async with database.engine.connect() as connection:
             rows = await connection.scalars(
-                select(outbox.c.event_type).where(outbox.c.event_type == "result.published.v1")
+                select(outbox.c.event_type)
+                .where(outbox.c.event_type.startswith("result."))
+                .order_by(outbox.c.id)
             )
             return list(rows)
     finally:
@@ -152,8 +155,26 @@ def test_a_csv_row_reaches_the_outbox_as_a_published_result(
         "/curation/v1/publications", json={"staged_result_ids": [row["id"]]}, headers=editor
     )
 
+    result_id = published.json()["items"][0]["result_id"]
+    corrected = client.post(
+        f"/curation/v1/results/{result_id}/corrections",
+        json={"rank": 2, "payload": {"placement_round": "F"}, "reason": "lost the final"},
+        headers=editor,
+    )
+    retracted = client.post(
+        f"/curation/v1/results/{corrected.json()['id']}/retraction",
+        json={"reason": "event annulled"},
+        headers=editor,
+    )
+
     assert matched.status_code == 200, matched.text
     assert curator_verifies.status_code == 403  # curators can't verify
     assert verified.status_code == 200, verified.text
     assert published.json()["published"] == 1, published.text
-    assert asyncio.run(_published_events(database_url)) == ["result.published.v1"]
+    assert corrected.status_code == 201, corrected.text
+    assert retracted.json()["status"] == "retracted", retracted.text
+    assert asyncio.run(_result_events(database_url)) == [
+        "result.published.v1",
+        "result.corrected.v1",
+        "result.retracted.v1",
+    ]

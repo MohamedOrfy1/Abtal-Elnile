@@ -97,10 +97,8 @@ async def rebuild(db: Database, plugins: PluginRegistry, key: RankingKey) -> Non
 
 
 async def retract(db: Database, result_id: UUID) -> None:
-    async with db.engine.begin() as connection:  # what a retraction will do: change the status
-        await connection.execute(
-            text("UPDATE result SET status = 'retracted' WHERE id = :id"), {"id": result_id}
-        )
+    async with unit_of_work(db) as uow:
+        await competitions.retract_result(uow, load_registry(), result_id, "test", EDITOR)
 
 
 # ---------------------------------------------------------------- rankings
