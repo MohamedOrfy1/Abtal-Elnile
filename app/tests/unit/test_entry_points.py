@@ -1,4 +1,4 @@
-"""The three run modes: api, worker and adapter (ADR-001, infra plan)."""
+"""The run modes: api, worker, relay, adapter and migrate (ADR-001, infra plan)."""
 
 import io
 import json
@@ -14,7 +14,9 @@ from abtal.platform import db as db_module
 from abtal.platform.db import Database
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import LogFormat, Settings
+from abtal.sports.registry import PluginLoadError, build_registry
 from abtal.workers import create_relay_app, create_worker_app
+from tests.contract.plugins import example_plugins
 
 pytestmark = pytest.mark.unit
 
@@ -150,21 +152,62 @@ def test_a_failed_migration_exits_1_and_logs_why(monkeypatch: pytest.MonkeyPatch
     assert events[1]["exception"][0]["exc_value"] == "relation already exists"
 
 
-def test_unknown_adapter_source_fails_with_exit_code_2(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+def _json_logs(monkeypatch: pytest.MonkeyPatch) -> io.StringIO:
     stream = io.StringIO()
     monkeypatch.setattr(main, "configure_logging", lambda s: configure_logging(s, stream=stream))
     monkeypatch.setenv("ABTAL_LOG_FORMAT", "json")
+    return stream
+
+
+def _events(stream: io.StringIO) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in stream.getvalue().splitlines()]
+
+
+def test_unknown_adapter_source_fails_with_exit_code_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+    stream = _json_logs(monkeypatch)
 
     assert main.main(["adapter", "squashinfo"]) == adapter_runner.EXIT_UNKNOWN_SOURCE
 
-    [line] = [json.loads(line) for line in stream.getvalue().splitlines()]
-    assert line == line | {"event": "adapter.unknown_source", "source": "squashinfo"}
+    [line] = [event for event in _events(stream) if event["event"] == "adapter.unknown_source"]
+    assert line == line | {"source": "squashinfo", "known_sources": []}
     assert "trace_id" in line
 
 
-def test_adapter_run_succeeds_for_a_known_source(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_known_source_exits_3_until_the_runner_is_built() -> None:
     configure_logging(Settings(log_format=LogFormat.JSON), stream=io.StringIO())
-    monkeypatch.setattr(adapter_runner, "known_sources", lambda: ["squashinfo"])
+    plugins = build_registry(sports=[example_plugins.sport], sources=[example_plugins.source])
 
-    assert adapter_runner.run("squashinfo") == 0
+    assert adapter_runner.run("example_results", plugins) == adapter_runner.EXIT_RUNNER_NOT_BUILT
+
+
+@pytest.mark.parametrize("factory", [main.api_app, main.worker_app, main.relay_app])
+def test_a_broken_plugin_stops_start_up_with_every_problem_logged(
+    monkeypatch: pytest.MonkeyPatch, factory: Any
+) -> None:
+    def broken() -> None:
+        raise PluginLoadError(
+            ["sport 'squash': key 'Squash' must match", "source 'psa': missing parse"]
+        )
+
+    monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+    monkeypatch.setattr(main, "load_registry", broken)
+    stream = _json_logs(monkeypatch)
+
+    with pytest.raises(SystemExit) as exited:
+        factory()
+
+    assert exited.value.code == 1
+    [line] = [event for event in _events(stream) if event["event"] == "plugins.invalid"]
+    assert line["problems"] == [
+        "sport 'squash': key 'Squash' must match",
+        "source 'psa': missing parse",
+    ]
+
+
+def test_apps_keep_the_plugin_registry_for_the_modules() -> None:
+    plugins = build_registry(sports=[example_plugins.sport])
+
+    app = create_app(database=Database(UNREACHABLE_POSTGRES), plugins=plugins)
+    with TestClient(app):
+        assert app.state.plugins.sport("example").key == "example"

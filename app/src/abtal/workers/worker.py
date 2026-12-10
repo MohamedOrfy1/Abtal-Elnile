@@ -13,6 +13,7 @@ from abtal.platform.db import Database
 from abtal.platform.http import HealthChecks, create_http_app
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry
+from abtal.sports.registry import PluginRegistry, load_registry
 
 SERVICE_NAME = "abtal-worker"
 
@@ -31,10 +32,12 @@ def create_worker_app(
     database: Database | None = None,
     broker: RabbitBroker | None = None,
     consumers: Sequence[EventConsumer] | None = None,
+    plugins: PluginRegistry | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     telemetry = telemetry or create_telemetry(settings, SERVICE_NAME)
     db = database or Database.from_settings(settings)
+    registry = plugins if plugins is not None else load_registry()
     mq = broker or messaging.create_broker(settings.rabbitmq_url.get_secret_value())
     active = list(registered_consumers() if consumers is None else consumers)
     policy = RetryPolicy(settings.consumer_max_attempts, settings.consumer_retry_delay_s)
@@ -46,7 +49,8 @@ def create_worker_app(
     checks.add("rabbitmq", lambda: messaging.check_ready(mq))
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.plugins = registry  # consumers rank and validate through sport plug-ins
         await mq.connect()
         await declare_topology(mq, active, policy)
         await mq.start()
