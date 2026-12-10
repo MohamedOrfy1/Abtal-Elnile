@@ -113,6 +113,26 @@ abtal.events ─► <consumer>.q ─► handler + inbox row (one transaction) �
 - **Consumers**: subclass `EventConsumer` with a `name`, topic `bindings` (event types have three words, so `result.#`, not `result.*`) and `handle(event, uow)`. Each delivery claims the event in the inbox in the same transaction as the handler's writes, so a duplicate is skipped. A message that is not a valid event goes straight to the dead-letter queue.
 - **Tracing**: events carry the trace context of the request that raised them; the relay's publish span and the consumer's process span continue that trace.
 
+## Plug-ins (the sports kernel)
+
+Sports and data sources are plug-ins (ADR-001): separate packages under `app/plugins/`, found through Python entry points when a process starts. The kernel in `app/src/abtal/sports/` defines what they must provide and checks them.
+
+- **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
+- **Start-up checks** (`sports/registry.py`): every mode except `migrate` loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
+- **Contract suite** (`app/tests/contract/plugins/`): runs against every installed plug-in plus an example sport and source kept in the tests. Valid and invalid fixtures, every schema version, best-first ordering, a property test (Hypothesis) that ranking ignores input order, the CSV template's example row, and saved source pages parsed without network.
+
+A new sport plug-in package declares two entry points:
+
+```toml
+[project.entry-points."abtal.sports"]
+squash = "abtal_sport_squash:plugin"
+
+[project.entry-points."abtal.contract_fixtures"]
+squash = "abtal_sport_squash.fixtures:FIXTURES"
+```
+
+Squash and swimming are the first real plug-ins (build step 6).
+
 ## Layout
 
 | Path | What it holds |

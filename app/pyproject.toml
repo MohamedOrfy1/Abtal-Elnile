@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "fastapi>=0.166.0",
     "faststream[rabbit]>=0.7.9",
+    "jsonschema>=4.26.0",
     "opentelemetry-api>=1.46.1",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     "opentelemetry-instrumentation-fastapi>=0.67b1",
@@ -26,6 +27,7 @@ abtal = "abtal.main:main"
 [dependency-groups]
 dev = [
     "httpx2>=2.18.1",
+    "hypothesis>=6.170.40",
     "import-linter>=2.17",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
@@ -34,6 +36,7 @@ dev = [
     "pyyaml>=6.0.4",
     "ruff>=0.17.6",
     "testcontainers[postgres,rabbitmq]>=4.15.0",
+    "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml>=6.0.12.20261206",
 ]
 
@@ -89,12 +92,14 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S105", "S106", "PLR2004", "ANN"]
 "tools/**" = ["T20"]
+# The registry inspects plug-in objects it can't trust yet: Any is the honest type there.
+"src/abtal/sports/registry.py" = ["ANN401"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
-known-first-party = ["abtal"]
+known-first-party = ["abtal", "tests"]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -195,6 +200,14 @@ source_modules = [
 ]
 forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "alembic"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Sports kernel is pure: no database, web, broker or platform code (ADR-001)"
+type = "forbidden"
+source_modules = ["abtal.sports"]
+forbidden_modules = [
+    "abtal.platform", "sqlalchemy", "asyncpg", "alembic", "fastapi", "starlette", "faststream", "aio_pika",
+]
 
 [[tool.importlinter.contracts]]
 name = "Platform and sports kernel do not depend on modules"

@@ -13,7 +13,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import func, select
-from tests.integration.helpers import eventually
 
 from abtal.platform.consumers import (
     ConsumerQueues,
@@ -30,6 +29,7 @@ from abtal.platform.messaging import EVENTS_EXCHANGE, RabbitEventPublisher
 from abtal.platform.outbox import outbox
 from abtal.platform.relay import OutboxRelay
 from abtal.platform.unit_of_work import UnitOfWork, unit_of_work
+from tests.integration.helpers import eventually
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 

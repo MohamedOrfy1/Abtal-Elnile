@@ -14,6 +14,7 @@ from abtal.platform.db import Database
 from abtal.platform.http import HealthChecks, create_http_app
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry
+from abtal.sports.registry import PluginRegistry, load_registry
 
 SERVICE_NAME = "abtal-api"
 
@@ -23,15 +24,18 @@ def create_app(
     telemetry: Telemetry | None = None,
     *,
     database: Database | None = None,
+    plugins: PluginRegistry | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     db = database or Database.from_settings(settings)
+    registry = plugins if plugins is not None else load_registry()
     checks = HealthChecks()
     checks.add("postgres", db.ping)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.database = db
+        app.state.plugins = registry
         try:
             yield
         finally:
