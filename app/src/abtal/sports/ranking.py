@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 from abtal.sports.contracts import RankedEntry, RankingInput
 
@@ -12,7 +13,7 @@ type SortKey = Callable[[RankingInput], Any]
 def standard_ranking(
     entries: Iterable[RankingInput], key: SortKey | None = None
 ) -> list[RankedEntry]:
-    """Standard competition ranking ("1224"): best first, equal keys share a rank.
+    """Standard competition ranking ("1224") of one entry per athlete: equal keys share a rank.
 
     ``key`` sorts ascending with the best first; by default the performance's own sort key. A sport
     adds tie-breaks by returning a tuple (weightlifting: total, then lower bodyweight). Entries the
@@ -28,6 +29,24 @@ def standard_ranking(
         ranked.append(RankedEntry(rank, entry.athlete_id, entry.result_id, entry.performance))
         previous = current
     return ranked
+
+
+def best_per_athlete(entries: Iterable[RankingInput]) -> list[RankingInput]:
+    """Each athlete's best result: the best performance, then the earliest, then by result ID."""
+    best: dict[UUID, RankingInput] = {}
+    for entry in entries:
+        current = best.get(entry.athlete_id)
+        if current is None or _better(entry, current):
+            best[entry.athlete_id] = entry
+    return list(best.values())
+
+
+def _better(a: RankingInput, b: RankingInput) -> bool:
+    return (a.performance.sort_key(), a.achieved_on, str(a.result_id)) < (
+        b.performance.sort_key(),
+        b.achieved_on,
+        str(b.result_id),
+    )
 
 
 def calendar_year_season(event_date: date) -> str:

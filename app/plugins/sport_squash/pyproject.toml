@@ -1,0 +1,22 @@
+[project]
+name = "abtal-sport-squash"
+version = "0.1.0"
+description = "Squash for Abtal El Nile: placements, PAR-11 matches, the points-table ranking."
+requires-python = ">=3.13,<3.14"
+dependencies = ["abtal"]
+
+[project.entry-points."abtal.sports"]
+squash = "abtal_sport_squash:plugin"
+
+[project.entry-points."abtal.contract_fixtures"]
+squash = "abtal_sport_squash.fixtures:FIXTURES"
+
+[tool.uv.sources]
+abtal = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abtal_sport_squash"]

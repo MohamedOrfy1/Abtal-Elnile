@@ -17,6 +17,7 @@ from datetime import date
 from importlib.metadata import EntryPoint, entry_points
 
 from abtal.sports.contracts import (
+    CompetitionLevel,
     JsonObject,
     Performance,
     RawDocument,
@@ -29,12 +30,14 @@ FIXTURES_GROUP = "abtal.contract_fixtures"
 
 @dataclass(frozen=True)
 class PayloadCase:
-    """A valid result payload and the performance it must produce (None: no comparable value)."""
+    """A valid result payload and the performance it must produce (None: no comparable value).
+    ``discipline`` None means the sport's first discipline."""
 
     name: str
     payload: JsonObject
     schema_version: int
     performance: Performance | None
+    discipline: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class InvalidPayloadCase:
     payload: JsonObject
     schema_version: int
     pointers: frozenset[str]
+    discipline: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,25 @@ class RecordCase:
 
 
 @dataclass(frozen=True)
+class RankedResult:
+    """One result going into a ranking case: whose, which PayloadCase, at what level."""
+
+    athlete: str
+    case: str
+    level: CompetitionLevel = CompetitionLevel.NATIONAL
+    on: date = date(2026, 6, 1)
+
+
+@dataclass(frozen=True)
+class RankingCase:
+    """Results in, expected (rank, athlete) out: proves how the sport combines results."""
+
+    name: str
+    results: tuple[RankedResult, ...]
+    expected: tuple[tuple[int, str], ...]
+
+
+@dataclass(frozen=True)
 class SportFixtures:
     sport: str
     valid: tuple[PayloadCase, ...]
@@ -77,6 +100,7 @@ class SportFixtures:
     best_first: tuple[str, ...]  # PayloadCase names, ordered best performance first
     seasons: tuple[SeasonCase, ...]
     records: tuple[RecordCase, ...] = ()
+    rankings: tuple[RankingCase, ...] = ()
     valid_matches: tuple[MatchCase, ...] = ()
     invalid_matches: tuple[MatchCase, ...] = ()
 

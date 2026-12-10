@@ -51,6 +51,13 @@ class Performance:
             raise ValueError(f"can't compare {self.unit}/{self.direction} with {other.unit}")
 
 
+class CompetitionLevel(StrEnum):
+    LOCAL = "local"
+    NATIONAL = "national"
+    CONTINENTAL = "continental"
+    WORLD = "world"
+
+
 class Gender(StrEnum):
     MEN = "m"
     WOMEN = "f"
@@ -59,7 +66,7 @@ class Gender(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class DisciplineSpec:
-    key: str  # "100_free_lcm", "individual"
+    key: str  # "100_free_lcm", "singles": lower-case, may start with a digit
     name_ar: str
     name_en: str
 
@@ -92,13 +99,15 @@ class RankingKey:
 
 @dataclass(frozen=True, slots=True)
 class RankingInput:
-    """One athlete's best published performance in the ranking window."""
+    """One published result in the ranking window. An athlete may have several: how they combine
+    (best time, sum of points...) is the sport's ranking rule."""
 
     athlete_id: UUID
     result_id: UUID
     performance: Performance
     achieved_on: date
-    payload: JsonObject = field(default_factory=dict)  # for tie-breaks, e.g. bodyweight
+    competition_level: CompetitionLevel = CompetitionLevel.NATIONAL
+    payload: JsonObject = field(default_factory=dict)  # for points tables and tie-breaks
     schema_version: int = 1
 
 
@@ -106,8 +115,8 @@ class RankingInput:
 class RankedEntry:
     rank: int  # tied entries share a rank: 1, 2, 2, 4
     athlete_id: UUID
-    result_id: UUID
-    performance: Performance
+    best_result_id: UUID  # the result the ranking points back to
+    performance: Performance  # what the ranking is ordered by: a best time, a points total...
 
 
 class CsvType(StrEnum):
@@ -133,6 +142,7 @@ class CsvColumn:
 class CsvMapping:
     schema_version: int  # imports always use the sport's current schema version
     columns: tuple[CsvColumn, ...]
+    example_discipline: str  # the discipline of the template's example row
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,8 +242,11 @@ class SportPlugin(Protocol):
     def match_schemas(self) -> Mapping[int, JsonObject] | None:
         """Match JSON Schemas for head-to-head sports (squash, fencing bouts); None otherwise."""
 
-    def validate(self, payload: JsonObject, schema_version: int) -> list[ValidationIssue]:
-        """The schema plus any rule JSON Schema can't express. Empty means valid."""
+    def validate(
+        self, payload: JsonObject, schema_version: int, discipline: str
+    ) -> list[ValidationIssue]:
+        """The schema plus any rule JSON Schema can't express, some of which depend on the
+        discipline (a 50 m pool for ``100_free_lcm``). Empty means valid."""
 
     def validate_match(self, payload: JsonObject, schema_version: int) -> list[ValidationIssue]: ...
 
@@ -243,7 +256,8 @@ class SportPlugin(Protocol):
     def season_of(self, event_date: date) -> str: ...
 
     def rank(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]:
-        """A ranking, best first. Must not depend on the order of ``entries``."""
+        """Every published result in the window in; one entry per athlete out, best first.
+        Must not depend on the order of ``entries``."""
 
     def is_record(self, candidate: RankingInput, current: RankingInput | None) -> bool: ...
 
