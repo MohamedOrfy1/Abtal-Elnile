@@ -7,6 +7,7 @@ import structlog
 from fastapi import FastAPI
 from faststream.rabbit import RabbitBroker
 
+from abtal.modules.curation.api.consumers import CsvImportConsumer
 from abtal.platform import messaging
 from abtal.platform.consumers import EventConsumer, RetryPolicy, declare_topology, subscribe
 from abtal.platform.db import Database
@@ -20,9 +21,9 @@ SERVICE_NAME = "abtal-worker"
 logger = structlog.get_logger(__name__)
 
 
-def registered_consumers() -> list[EventConsumer]:
-    """Module consumers (rankings, records, search, cache purge) are added here from step 7."""
-    return []
+def registered_consumers(plugins: PluginRegistry) -> list[EventConsumer]:
+    """Every module's consumers. Rankings, records, search and cache purge join after step 8."""
+    return [CsvImportConsumer(plugins)]
 
 
 def create_worker_app(
@@ -39,7 +40,7 @@ def create_worker_app(
     db = database or Database.from_settings(settings)
     registry = plugins if plugins is not None else load_registry()
     mq = broker or messaging.create_broker(settings.rabbitmq_url.get_secret_value())
-    active = list(registered_consumers() if consumers is None else consumers)
+    active = list(registered_consumers(registry) if consumers is None else consumers)
     policy = RetryPolicy(settings.consumer_max_attempts, settings.consumer_retry_delay_s)
     for consumer in active:
         subscribe(mq, consumer, db, policy, tracer_provider=telemetry.tracer_provider)
