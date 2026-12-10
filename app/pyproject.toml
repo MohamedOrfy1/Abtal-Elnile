@@ -153,6 +153,8 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
+# Async SQLAlchemy runs the driver in greenlets; without this, lines after a switch go untraced.
+concurrency = ["thread", "greenlet"]
 source = ["abtal", "abtal_sport_squash", "abtal_sport_swimming"]
 
 [tool.coverage.report]
@@ -178,8 +180,6 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Module layers: api -> service -> repository -> domain"
-[[tool.importlinter.contracts]]
 # Modules in one layer share IDs, not calls (domain model: "Modules").
 name = "Modules: public_api -> curation | rankings | search -> athletes | competitions"
 type = "layers"
@@ -189,6 +189,8 @@ layers = [
     "abtal.modules.athletes | abtal.modules.competitions",
 ]
 
+[[tool.importlinter.contracts]]
+name = "Module layers: api -> service -> repository -> domain"
 type = "layers"
 containers = [
     "abtal.modules.athletes",
