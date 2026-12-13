@@ -28,7 +28,7 @@ MONTHS: Final[Mapping[Lang, tuple[str, ...]]] = {
 SPORTS: Final[Mapping[str, tuple[str, str]]] = {
     "squash": ("إسكواش", "Squash"),
     "swimming": ("سباحة", "Swimming"),
-    "weightlifting": ("رفع الأثقال", "Weightlifting"),
+    "fencing": ("مبارزة", "Fencing"),
     "pentathlon": ("الخماسي الحديث", "Modern pentathlon"),
 }
 
