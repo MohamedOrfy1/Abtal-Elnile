@@ -37,7 +37,7 @@ v1 covers four sports, chosen because each records results in a different shape.
 | --- | --- | --- |
 | Squash | Head-to-head match, best of 5 games, game scores | Egypt dominates world squash; high fan and media interest |
 | Swimming | Timed result per event (stroke, distance, pool length), heats and finals | Time-based rankings and national records |
-| Weightlifting | Snatch + clean & jerk attempts, total, bodyweight category | Attempt-based scoring, weight classes, Olympic medals |
+| Fencing | Final placing out of the field per weapon (sabre, épée, foil), pool and elimination bouts | Egypt's strongest Olympic combat sport, and a second head-to-head sport for the plug-in contract. Replaced weightlifting at build step 15: weightlifting's only source (IWF) is unreachable, and its attempt-by-attempt results don't fit CSV import well |
 | Modern pentathlon | Five disciplines in one day (fencing, 200 m swim, obstacle course, laser run), each converted to points and summed; the laser run's finish order decides the final | Composite scoring across disciplines, and a format that changed in 2025 (obstacle course replaced riding), which tests schema versioning. Egypt won Olympic gold at Paris 2024 |
 
 **In scope**
@@ -194,8 +194,8 @@ If week 2 slips, head-to-head (US-04) and record history (US-07) are cut first; 
 | --- | --- | --- | --- |
 | Squash | Wikipedia's PSA season pages, such as [2025–26 PSA Squash Tour](https://en.wikipedia.org/wiki/2025%E2%80%9326_PSA_Squash_Tour) | HTML of `/wiki/` article pages (CC BY-SA 4.0) | Every PSA tour event, men's and women's: champion, runner-up, semi-finalists and quarter-finalists, with each player's nation and the event's tier. One page per season, from 2022–23 |
 | Swimming | Wikipedia's [List of Egyptian records in swimming](https://en.wikipedia.org/wiki/List_of_Egyptian_records_in_swimming) (planned) | HTML of the article page (CC BY-SA 4.0) | Egyptian records, long and short course: event, time, round, swimmer, date, meet and location, each citing the original results |
-| Weightlifting | [IWF results by events](https://iwf.sport/results/results-by-events/) (terms to check at build step 15) | HTML scraping | Events, athletes and results, searchable by year, event and athlete. Pre-2018 bodyweight categories sit on separate pages; the [IWF\_data](https://github.com/cluffa/IWF_data) project shows a working scraper |
-| Modern pentathlon | [UIPM World Pentathlon](https://www.uipmworld.org/world-ranking/modern-pentathlon/) (terms to check at build step 15) | HTML scraping; the past-events list also downloads as Excel | World rankings per age group and gender, with name, date of birth, nation and UIPM licence number, plus a past-events archive back to the 1990s that includes World Cups held in Cairo |
+| Fencing | CSV import only: the FIE's terms forbid reuse (Sources checked) | Curators enter results from federation and FIE result sheets | Placings, field sizes, rounds reached |
+| Modern pentathlon | [UIPM World Pentathlon](https://www.uipmworld.org/world-ranking/modern-pentathlon/) (checked at build step 15: used) | HTML scraping; the past-events list also downloads as Excel | World rankings per age group and gender, with name, date of birth, nation and UIPM licence number, plus a past-events archive back to the 1990s that includes World Cups held in Cairo |
 
 **Sources checked (December 10, 2026)**
 
@@ -207,12 +207,13 @@ Before writing an adapter we read the source's robots.txt and terms of use, and 
 | World Aquatics | Allows all crawlers | Prohibits "using any data mining, robots or similar data gathering or extraction methods"; personal use only | Dropped |
 | PSA Squash Tour | Allows most pages; blocks player profiles | One copy for personal, non-commercial use; nothing distributed or shown on another site | Dropped |
 | SwimRankings | Allows all crawlers, but pages sit behind a Cloudflare bot check | Not readable without a browser | Dropped |
-| IWF | Behind a Cloudflare bot check, even robots.txt | Not readable without a browser | Check again at build step 15 |
-| UIPM | Allows crawling, one request per 10 seconds | Not read yet | Check at build step 15 |
+| IWF | Behind a Cloudflare bot check, even robots.txt (checked again December 13, 2026) | Not readable without a browser | Dropped; weightlifting left v1 |
+| FIE | Allows all crawlers | "No part of this site may be reproduced, stored in a retrieval system or transmitted … without the written permission of FIE" | Dropped: fencing comes in by CSV |
+| UIPM | Allows crawling, one request per 10 seconds (December 13, 2026) | No terms of use, copyright or reuse notice anywhere on the site | Used, politely: 10 s between requests, a contact in the User-Agent, every result linked to its UIPM page. Dropped at once if UIPM objects |
 | Wikipedia | Allows `/wiki/` article pages; forbids `/w/` and `/api/` | Content under CC BY-SA 4.0. Automated use is allowed when it isn't abusive and sends a User-Agent with contact details | Used: the adapter fetches article pages only, and links every result to the exact revision it came from |
 
 **Still open**
 
-- [x] Read each source's terms of use and robots.txt before writing its adapter. Drop any source that forbids automated access. Done for squash and swimming (the table above); weightlifting and pentathlon at build step 15.
+- [x] Read each source's terms of use and robots.txt before writing its adapter. Drop any source that forbids automated access. Done for every v1 sport (the table above).
 - [x] Does the pentathlon schema keep every discipline? Yes: UIPM result pages show points and raw performance per discipline.
 - [x] Where do Arabic–English name variants come from? Both: a curated list and transliteration rules (see Decided).

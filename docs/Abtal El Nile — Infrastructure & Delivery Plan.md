@@ -25,7 +25,7 @@ abtal-elnile/
 │   │   ├── migrations/        # Alembic, inside the package so the image ships them
 │   │   └── main.py            # one image, five run modes: api | worker | relay | adapter | migrate
 │   ├── plugins/
-│   │   ├── sport_squash/  sport_swimming/  sport_weightlifting/  sport_pentathlon/
+│   │   ├── sport_squash/  sport_swimming/  sport_fencing/  sport_pentathlon/
 │   │   └── source_wikipedia_squash/  (one more per source, each after its terms check)
 │   ├── tests/                 # unit/ integration/ contract/ e2e/ chaos/
 │   ├── Dockerfile

@@ -155,7 +155,8 @@ Each sport plug-in ships its schemas as JSON Schema (draft 2020-12) files, serve
 | Squash | result | 2 (current) | As v1, plus optional `tier`: the draw's PSA tier (`world_championship`, `world_tour_finals`, `diamond`, `platinum`, `gold`, `silver`, `bronze`, `copper`, `satellite`, `challenger_<prize in $1000s>`). The ranking weighs a tiered result by its tier instead of its competition level | Placement round, best first |
 | Squash | match | 1 | `games` (list of `{side_1, side_2}` scores), `duration_min`, `outcome` (completed, retired, walkover, conduct) | Not ranked |
 | Swimming | result | 1 | `time_ms`, `pool_length_m` (25, 50), `reaction_ms`, `splits_ms`, `status` (ok, dq, dns, dnf) | `time_ms`, lower is better |
-| Weightlifting | result | 1 | `bodyweight_kg`, `snatch` and `clean_and_jerk` (3 attempts each: `kg`, `made`), `total_kg` | `total_kg`, higher is better; ties broken by lower bodyweight |
+| Fencing | result | 1 | `placement`, `field_size`, `round_reached` (W, F, SF, T8 … T256, pool), `pool` (`victories`, `defeats`, touches) | Placement, best first |
+| Fencing | match | 1 | `format` (pool to 5, elimination to 15), `touches` for each side, `outcome` (completed, withdrawn, walkover, black_card) | Not ranked |
 | Pentathlon | result | 1 | Fencing, riding, swimming, running, shooting as separate disciplines | `total_points` |
 | Pentathlon | result | 2 | Fencing, riding, swimming, laser run | `total_points` |
 | Pentathlon | result | 3 | Fencing, obstacle, swimming, laser run (2025 onwards) | `total_points` |
