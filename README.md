@@ -178,6 +178,23 @@ Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `cur
 
 Not built yet: the `age_group` search filter, head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
 
+### Public site (build step 14)
+
+The website for fans and media, Arabic first (right to left), English with `?lang=en`: <http://localhost:8000/>.
+
+| Page | What it shows |
+| --- | --- |
+| `/` | The hero, a search box, each sport's way into its rankings, the latest competitions |
+| `/athletes?q=` | Search as you type (HTMX), filtered by sport and gender |
+| `/athletes/{slug}`, `/athletes/{slug}/results` | A profile: names in both languages, clubs, national ranking, titles, latest results with rank badges, records held; then every result |
+| `/competitions`, `/competitions/{id}` | Competitions by sport; one competition with every event's placings and the sites its results came from |
+| `/rankings/{sport}/{discipline}/{category}?season=` | A national ranking, with a picker for event, category and season |
+| `/records/{sport}?history=true` | National records, with previous holders on request |
+
+- **Same calls as the API:** every page renders the `public_api` service call behind its `/v1` endpoint, so the site and the API can't disagree; the same privacy rules apply (no date of birth anywhere, birth year for adults only).
+- **Cacheable:** the language is in the URL, not a cookie, so one cached copy serves everyone; every page has an ETag and `Cache-Control: public` (60 s to 10 min), plus the console's strict CSP.
+- **Design:** the website (E2) direction of `docs/design-system.md` (black hero panels, folder cards, round rank badges with medal colours for the podium only, Changa and IBM Plex Sans Arabic). Sections rise once on load and cards lift on hover; nothing loops, and reduced motion stops it all. No Follow button (no accounts in v1) and no photo slots (none are published empty).
+
 ### Search (ADR-006, build step 13b)
 
 Meilisearch holds an `athletes` index: a projection of Postgres, never a source of truth, and never holding a date of birth. Names meet three ways:

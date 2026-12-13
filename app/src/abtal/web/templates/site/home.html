@@ -1,0 +1,60 @@
+{% extends "site/base.html" %}
+{% set active = "home" %}
+{% block main %}
+<section class="wrap">
+  <div class="hero reveal">
+    <div class="hero-text">
+      <div class="chips"><span class="chip">{{ t("site.home.tagline") }}</span></div>
+      <h1 class="long">{{ t("site.home.title") }}</h1>
+      <p class="lead">{{ t("site.home.lead") }}</p>
+      <form class="search" method="get" action="/athletes" role="search">
+        {% if t.lang == "en" %}<input type="hidden" name="lang" value="en">{% endif %}
+        <label class="sr-only" for="home-q">{{ t("site.search.label") }}</label>
+        <input id="home-q" type="search" name="q" placeholder="{{ t('site.search.placeholder') }}" autocomplete="off">
+        <button class="button" type="submit">{{ t("site.search.submit") }}</button>
+      </form>
+    </div>
+    <div class="stats">
+      {% if athlete_count is not none %}
+      <div class="stat"><span class="value">{{ athlete_count }}</span><span class="label">{{ t("site.home.athletes") }}</span></div>
+      {% endif %}
+      <div class="stat"><span class="value">{{ sports | length }}</span><span class="label">{{ t("site.home.sports") }}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap section reveal d2">
+  <div class="split">
+    <div>
+      <h2>{{ t("site.home.by_sport") }}</h2>
+      <div class="folders">
+        {% for sport in sports %}
+        <a class="folder lift {{ ['red', 'ink', ''][loop.index0 % 3] }}" href="{{ link('/rankings/' ~ sport.key) }}">
+          <span class="name">{{ t("site.nav.rankings") }}</span>
+          <span class="big">{{ sport.display_name }}</span>
+          <span>{{ t("site.home.events_count", count=sport.disciplines | length) }} · {{ t("site.home.categories_count", count=sport.categories | length) }}</span>
+          <span class="foot"><span>{{ t("site.home.see_rankings") }}</span><span aria-hidden="true">{{ "←" if t.dir == "rtl" else "→" }}</span></span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    <div>
+      <h2>{{ t("site.home.latest") }}</h2>
+      <div class="rows">
+        {% for c in latest %}
+        <a class="row lift" href="{{ link('/competitions/' ~ c.id) }}">
+          <span class="body">
+            <span class="title">{{ c.display_name }}</span>
+            <span class="meta">{{ t.date(c.end_date) }} · {{ t.sport(c.sport) }}{% if c.city %} · {{ c.city }}{% endif %}</span>
+          </span>
+          <span class="tag">{{ t("level." ~ c.level) }}</span>
+        </a>
+        {% else %}
+        <p class="empty">{{ t("site.athlete.no_results") }}</p>
+        {% endfor %}
+      </div>
+      <p><a class="underline" href="{{ link('/competitions') }}">{{ t("site.more") }}</a></p>
+    </div>
+  </div>
+</section>
+{% endblock %}

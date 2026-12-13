@@ -1,0 +1,46 @@
+{% extends "site/base.html" %}
+{% from "site/_macros.html" import badge %}
+{% set active = "competitions" %}
+{% block title %}{{ competition.display_name }}{% endblock %}
+{% block main %}
+<nav class="wrap crumbs">
+  <a href="{{ link('/competitions') }}">{{ t("site.nav.competitions") }}</a><span aria-hidden="true">/</span>
+  <a href="{{ link('/competitions', sport=competition.sport) }}">{{ t.sport(competition.sport) }}</a><span aria-hidden="true">/</span>
+  <span>{{ competition.display_name }}</span>
+</nav>
+<section class="wrap">
+  <div class="hero reveal">
+    <div class="hero-text">
+      <div class="chips"><span class="chip">{{ t.sport(competition.sport) }}</span><span class="chip">{{ t("level." ~ competition.level) }}</span></div>
+      <h1 class="long">{{ competition.display_name }}</h1>
+      <span class="lead">{% if competition.start_date == competition.end_date %}{{ t.date(competition.end_date) }}{% else %}{{ t("site.competition.dates", start=t.date(competition.start_date), end=t.date(competition.end_date)) }}{% endif %}{% if competition.city %} · {{ competition.city }}{% endif %}</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="value">{{ competition.events | length }}</span><span class="label">{{ t("site.competition.events") }}</span></div>
+      {% if titles %}<div class="stat"><span class="value medal">{{ titles }}</span><span class="label">{{ t("site.athlete.titles") }}</span></div>{% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="wrap section reveal d2">
+  {% for p in placings %}
+  <div class="rows section">
+    <h2>{{ names.get(p.event.discipline, p.event.discipline) }} · {{ names.get(p.event.category, p.event.category) }}</h2>
+    <p class="meta">{{ t("round." ~ p.event.round) }} · {{ t.date(p.event.event_date) }}</p>
+    {% for r in p.items %}
+    <a class="row lift" href="{{ link('/athletes/' ~ r.athlete.slug) }}">
+      {{ badge(r.rank) }}
+      <span class="body">
+        <span class="title">{{ r.athlete.display_name }}</span>
+        <span class="meta">{% if r.performance and r.performance.unit == "ms" %}<span class="ltr">{{ "%.2f" | format(r.performance.value / 1000) }}s</span>{% elif r.payload.placement_round %}<span class="ltr">{{ r.payload.placement_round }}</span>{% endif %}</span>
+      </span>
+      {% if r.supersedes %}<span class="tag">{{ t("site.result.corrected") }}</span>{% endif %}
+    </a>
+    {% else %}
+    <p class="empty">{{ t("site.competition.none") }}</p>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
+{% block source %}{{ t("site.footer.source") }}{% for host, url in sources %} · <a class="ltr" href="{{ url }}" rel="noopener noreferrer nofollow">{{ host }}</a>{% endfor %}{% endblock %}

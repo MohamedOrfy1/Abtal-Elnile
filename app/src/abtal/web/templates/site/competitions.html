@@ -1,0 +1,32 @@
+{% extends "site/base.html" %}
+{% set active = "competitions" %}
+{% block title %}{{ t("site.competitions.title") }}{% endblock %}
+{% block main %}
+<section class="wrap">
+  <h2>{{ t("site.competitions.title") }}</h2>
+  <form class="filters" method="get" action="/competitions" hx-get="/competitions" hx-target="body" hx-push-url="true" hx-trigger="change">
+    {% if t.lang == "en" %}<input type="hidden" name="lang" value="en">{% endif %}
+    <label>{{ t("site.filter.sport") }}
+      <select name="sport">
+        <option value="">{{ t("site.filter.all") }}</option>
+        {% for s in sports %}<option value="{{ s.key }}"{% if s.key == sport %} selected{% endif %}>{{ s.display_name }}</option>{% endfor %}
+      </select>
+    </label>
+    <noscript><button class="button" type="submit">{{ t("site.search.submit") }}</button></noscript>
+  </form>
+  <div class="rows">
+    {% for c in page.items %}
+    <a class="row lift" href="{{ link('/competitions/' ~ c.id) }}">
+      <span class="body">
+        <span class="title">{{ c.display_name }}</span>
+        <span class="meta">{{ t.date(c.end_date) }} · {{ t.sport(c.sport) }}{% if c.city %} · {{ c.city }}{% endif %}</span>
+      </span>
+      <span class="tag">{{ t("level." ~ c.level) }}</span>
+    </a>
+    {% else %}
+    <p class="empty">{{ t("site.athlete.no_results") }}</p>
+    {% endfor %}
+  </div>
+  {% if page.next_cursor %}<nav class="pager"><a class="button" href="{{ link('/competitions', sport=sport, cursor=page.next_cursor) }}">{{ t("site.more") }}</a></nav>{% endif %}
+</section>
+{% endblock %}

@@ -2,36 +2,6 @@
    seen first, IBM Plex Sans Arabic for what is read; no shadows, no gradients, nothing moves.
    Logical properties (inline-start/end) so one stylesheet serves Arabic (rtl) and English. */
 
-:root {
-  --red-600: #c8102e;
-  --red-700: #a00d25;
-  --ink: #111111;
-  --ink-muted: #55524c;
-  --on-ink-muted: #d9d6ce;
-  --on-brand: #ffffff;
-  --paper: #fafaf7;
-  --surface: #ffffff;
-  --surface-sunk: #efede6;
-  --line: #e4e1d8;
-  --line-strong: #8a867d;
-
-  --display: Changa, Tahoma, sans-serif;
-  --text: "IBM Plex Sans Arabic", Tahoma, sans-serif;
-
-  --space-1: 8px;
-  --space-2: 12px;
-  --space-3: 16px;
-  --space-4: 24px;
-  --space-5: 32px;
-  --space-6: 48px;
-  --space-9: 40px;
-
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-row: 20px;
-  --radius-panel: 32px;
-  --radius-pill: 999px;
-}
 
 *,
 *::before,
