@@ -14,6 +14,8 @@ from abtal.modules.public_api.domain import (
     AthleteProfile,
     AthleteRankingOut,
     AthleteRef,
+    AthleteSearchPage,
+    AthleteSummary,
     CategoryOut,
     CompetitionDetail,
     CompetitionOut,
@@ -38,6 +40,7 @@ from abtal.modules.public_api.domain import (
     public_birth_year,
 )
 from abtal.modules.rankings import service as rankings
+from abtal.modules.search import service as search
 from abtal.platform.unit_of_work import UnitOfWork
 from abtal.sports.contracts import JsonObject, Performance
 from abtal.sports.registry import PluginRegistry
@@ -47,6 +50,10 @@ LATEST_RESULTS = 10  # on a profile; the rest are at /results
 
 class NotFoundError(Exception):
     """Nothing public at that address."""
+
+
+class SearchDownError(Exception):
+    """Search can't answer right now (Meilisearch unreachable)."""
 
 
 class MovedError(Exception):
@@ -428,4 +435,54 @@ async def records(
             )
             for key, row in await rankings.sport_records(uow, sport_key, include_history=history)
         ],
+    )
+
+
+# ---------------------------------------------------------------- search
+
+
+async def search_athletes(
+    meili: search.MeiliClient,
+    lang: Lang,
+    *,
+    query: str,
+    sport: str | None,
+    gender: str | None,
+    governorate: str | None,
+    club: UUID | None,
+    limit: int,
+    cursor: str | None,
+) -> AthleteSearchPage:
+    """Athletes by name in Arabic or English (any common spelling) and the filters. The cursor
+    is the next result's position."""
+    offset = int(cursor) if cursor and cursor.isdigit() else 0
+    try:
+        hits, total = await search.search_athletes(
+            meili,
+            query,
+            sport=sport,
+            gender=gender,
+            governorate=governorate,
+            club_id=club,
+            limit=limit,
+            offset=offset,
+        )
+    except search.SearchUnavailableError as exc:
+        raise SearchDownError(str(exc)) from exc
+    following = offset + len(hits)
+    return AthleteSearchPage(
+        items=[
+            AthleteSummary(
+                id=hit.id,
+                slug=hit.slug,
+                name_ar=hit.name_ar,
+                name_en=hit.name_en,
+                display_name=display(hit.name_ar, hit.name_en, lang),
+                gender=hit.gender,
+                sports=list(hit.sports),
+            )
+            for hit in hits
+        ],
+        estimated_total=total,
+        next_cursor=str(following) if len(hits) == limit and following < total else None,
     )

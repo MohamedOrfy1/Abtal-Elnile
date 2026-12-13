@@ -115,6 +115,110 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /v1/athletes:
+    get:
+      tags:
+      - public
+      summary: Search athletes by name, in Arabic or English, with filters
+      operationId: search_athletes_v1_athletes_get
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+          examples:
+          - نور الشربيني
+          - Mohammed
+          default: ''
+          title: Q
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      - name: gender
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - m
+            - f
+            type: string
+          - type: 'null'
+          title: Gender
+      - name: governorate
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Governorate
+      - name: club
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Club
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteSearchPage'
+        '503':
+          description: Search is unavailable
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /v1/athletes/{slug}:
     get:
       tags:
@@ -1127,6 +1231,69 @@ components:
       - id
       - slug
       title: AthleteRef
+    AthleteSearchPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AthleteSummary'
+          type: array
+          title: Items
+        estimated_total:
+          type: integer
+          title: Estimated Total
+          description: Meilisearch's estimate of all matches
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: Pass as ?cursor= for the next page
+      type: object
+      required:
+      - items
+      - estimated_total
+      - next_cursor
+      title: AthleteSearchPage
+    AthleteSummary:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        slug:
+          type: string
+          title: Slug
+        gender:
+          type: string
+          title: Gender
+        sports:
+          items:
+            type: string
+          type: array
+          title: Sports
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - slug
+      - gender
+      - sports
+      title: AthleteSummary
     BatchOut:
       properties:
         id:
