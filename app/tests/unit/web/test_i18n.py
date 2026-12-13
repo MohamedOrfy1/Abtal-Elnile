@@ -27,7 +27,7 @@ def test_every_message_has_both_languages() -> None:
 
 def test_every_key_a_template_uses_exists() -> None:
     used = set()
-    for template in TEMPLATES.glob("*.html"):
+    for template in TEMPLATES.rglob("*.html"):
         # Literal keys only: t("queue.title"). Built keys, t("review." ~ status), are checked
         # by test_every_state_has_a_label.
         used |= set(re.findall(r"""\bt\(\s*["']([\w.-]+)["']\s*[,)]""", template.read_text()))

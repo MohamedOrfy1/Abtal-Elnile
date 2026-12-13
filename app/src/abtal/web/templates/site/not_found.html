@@ -1,0 +1,10 @@
+{% extends "site/base.html" %}
+{% block title %}{{ t("site.not_found") }}{% endblock %}
+{% block main %}
+<section class="wrap">
+  <div class="panel-sunk">
+    <h2>{{ t("site.not_found") }}</h2>
+    <a class="button" href="{{ link('/') }}">{{ t("site.back_home") }}</a>
+  </div>
+</section>
+{% endblock %}

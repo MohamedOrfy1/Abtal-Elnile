@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="{{ t.lang }}" dir="{{ t.dir }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t("site.home.tagline") }}{% endblock %} · {{ t("brand") }}</title>
+  <meta name="description" content="{{ t('site.home.lead') }}">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false}'>
+  <link rel="alternate" hreflang="{{ t.other }}" href="{{ path }}{% if t.other == 'en' %}?lang=en{% endif %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Changa:wght@500;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/htmx-2.0.4.min.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">{{ t("skip") }}</a>
+  <header class="wrap top">
+    <a class="brand" href="{{ link('/') }}">
+      <img src="/static/podium-mark.svg" alt="">
+      <span>{{ t("brand") }}</span>
+    </a>
+    <nav class="nav" aria-label="{{ t('brand') }}">
+      {% for key, href in [("home", "/"), ("athletes", "/athletes"), ("competitions", "/competitions"), ("rankings", "/rankings"), ("records", "/records")] %}
+      <a href="{{ link(href) }}"{% if active == key %} aria-current="page"{% endif %}>{{ t("site.nav." ~ key) }}</a>
+      {% endfor %}
+    </nav>
+    <a class="lang" href="{{ path }}{% if t.other == 'en' %}?lang=en{% endif %}" lang="{{ t.other }}" hreflang="{{ t.other }}">{{ t("nav.other_lang") }}</a>
+  </header>
+  <main id="main">
+    {% block main %}{% endblock %}
+  </main>
+  <footer class="wrap">
+    <p class="source">{% block source %}{{ t("site.footer.source") }}{% endblock %}</p>
+  </footer>
+</body>
+</html>
