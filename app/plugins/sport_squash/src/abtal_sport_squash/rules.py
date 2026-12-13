@@ -30,6 +30,19 @@ LEVEL_FACTOR = {
     CompetitionLevel.CONTINENTAL: 4,
     CompetitionLevel.WORLD: 8,
 }
+# A PSA draw's tier (result schema v2) replaces the level factor: a Challenger 3 is not a Platinum.
+# PROVISIONAL like the table above. Challengers are named by their prize money in thousands of US
+# dollars (challenger_15), so they're weighed by size.
+TIER_FACTOR = {
+    "world_championship": 10,
+    "world_tour_finals": 10,
+    "platinum": 8,
+    "gold": 6,
+    "silver": 5,
+    "bronze": 4,
+    "copper": 3,
+}
+CHALLENGER_FACTORS = ((20, 3), (9, 2), (0, 1))  # (prize money from, factor): 20k+, 9k+, the rest
 RESULTS_COUNTED = 4  # an athlete's best four results in the season
 
 
@@ -113,8 +126,17 @@ def result_issues(payload: Mapping[str, Any]) -> list[ValidationIssue]:
     return []
 
 
-def result_points(placement: str, level: CompetitionLevel) -> int:
-    return PLACEMENT_POINTS[placement] * LEVEL_FACTOR[level]
+def result_points(placement: str, level: CompetitionLevel, tier: str | None = None) -> int:
+    """Points for a placement, weighed by the draw's PSA tier when known, else by its level."""
+    factor = LEVEL_FACTOR[level] if tier is None else tier_factor(tier)
+    return PLACEMENT_POINTS[placement] * factor
+
+
+def tier_factor(tier: str) -> int:
+    if tier in TIER_FACTOR:
+        return TIER_FACTOR[tier]
+    prize = int(tier.removeprefix("challenger_"))  # the schema allows nothing else
+    return next(factor for start, factor in CHALLENGER_FACTORS if prize >= start)
 
 
 def placement_value(placement: str) -> int:

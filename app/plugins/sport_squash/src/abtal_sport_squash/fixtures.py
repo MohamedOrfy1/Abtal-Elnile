@@ -34,6 +34,17 @@ FIXTURES = SportFixtures(
         PayloadCase("quarter_finalist", {"placement_round": "QF"}, 1, _placement(4)),
         PayloadCase("last_16", {"placement_round": "R16", "matches_won": 1}, 1, _placement(5)),
         PayloadCase("first_round", {"placement_round": "R64", "matches_won": 0}, 1, _placement(7)),
+        # Schema v2: the same, plus the draw's PSA tier.
+        PayloadCase(
+            "platinum_winner", {"placement_round": "W", "tier": "platinum"}, 2, _placement(1)
+        ),
+        PayloadCase(
+            "challenger_finalist",
+            {"placement_round": "F", "tier": "challenger_3"},
+            2,
+            _placement(2),
+        ),
+        PayloadCase("untiered_semi_finalist", {"placement_round": "SF"}, 2, _placement(3)),
     ),
     invalid=(
         InvalidPayloadCase(
@@ -54,6 +65,18 @@ FIXTURES = SportFixtures(
         ),
         InvalidPayloadCase(
             "unknown_field", {"placement_round": "W", "seed": 1}, 1, frozenset({""})
+        ),
+        InvalidPayloadCase(
+            "tier_in_schema_v1", {"placement_round": "W", "tier": "gold"}, 1, frozenset({""})
+        ),
+        InvalidPayloadCase(
+            "unknown_tier", {"placement_round": "W", "tier": "diamond"}, 2, frozenset({"/tier"})
+        ),
+        InvalidPayloadCase(
+            "challenger_without_prize",
+            {"placement_round": "W", "tier": "challenger_"},
+            2,
+            frozenset({"/tier"}),
         ),
         InvalidPayloadCase(
             "unknown_discipline", {"placement_round": "W"}, 1, frozenset({""}), discipline="doubles"
@@ -90,6 +113,15 @@ FIXTURES = SportFixtures(
                 RankedResult("jana", "last_16"),  # 40
             ),
             expected=((1, "amina"), (1, "farida"), (3, "jana")),
+        ),
+        RankingCase(
+            "a PSA tier outweighs the flat world level",
+            results=(
+                RankedResult("nour", "platinum_winner", WORLD),  # 100 x 8 = 800
+                RankedResult("hania", "semi_finalist", WORLD),  # no tier: 50 x 8 = 400
+                RankedResult("salma", "challenger_finalist", WORLD),  # 70 x 1 = 70
+            ),
+            expected=((1, "nour"), (2, "hania"), (3, "salma")),
         ),
     ),
     valid_matches=(
