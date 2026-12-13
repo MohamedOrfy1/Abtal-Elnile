@@ -17,9 +17,9 @@
       "maximum": 6
     },
     "tier": {
-      "description": "The draw's PSA tour tier, for PSA events only: world_championship, world_tour_finals, platinum, gold, silver, bronze, copper, or challenger_<prize money in thousands of US dollars> (challenger_15).",
+      "description": "The draw's PSA tour tier, for PSA events only: world_championship, world_tour_finals, diamond, platinum, gold, silver, bronze, copper, satellite, or challenger_<prize money in thousands of US dollars> (challenger_15).",
       "type": "string",
-      "pattern": "^(world_championship|world_tour_finals|platinum|gold|silver|bronze|copper|challenger_[1-9][0-9]?)$"
+      "pattern": "^(world_championship|world_tour_finals|diamond|platinum|gold|silver|bronze|copper|satellite|challenger_[1-9][0-9]?)$"
     }
   }
 }

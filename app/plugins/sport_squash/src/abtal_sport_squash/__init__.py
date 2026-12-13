@@ -157,8 +157,9 @@ class SquashPlugin:
                     CsvType.STR,
                     required=False,
                     example="gold",
-                    description="PSA events only: world_championship, world_tour_finals, platinum, "
-                    "gold, silver, bronze, copper or challenger_<prize in $1000s>",
+                    description="PSA events only: world_championship, world_tour_finals, "
+                    "diamond, platinum, gold, silver, bronze, copper, satellite or "
+                    "challenger_<prize in $1000s>",
                 ),
             ),
             example_discipline="singles",

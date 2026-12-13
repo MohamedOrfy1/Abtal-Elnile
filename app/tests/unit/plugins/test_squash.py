@@ -118,8 +118,10 @@ def test_points_table(placement: str, level: CompetitionLevel, points: int) -> N
 @pytest.mark.parametrize(
     ("placement", "tier", "points"),
     [
-        ("W", "world_championship", 1000),
+        ("W", "world_championship", 1200),
         ("W", "world_tour_finals", 1000),
+        ("W", "diamond", 1000),
+        ("W", "satellite", 100),
         ("W", "platinum", 800),
         ("F", "gold", 420),
         ("SF", "silver", 250),

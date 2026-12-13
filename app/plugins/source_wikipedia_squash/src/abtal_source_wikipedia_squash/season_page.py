@@ -52,15 +52,19 @@ _REVISION_LINK = re.compile(r'about="[^"]*/revision/(\d+)"')  # Parsoid's page-l
 _DAY_MONTH = re.compile(r"(\d{1,2})\s+([A-Za-z]{3,})\.?(?:\s+(\d{4}))?")
 _DRAW_LINE = re.compile(r"^(men|women)\s*:\s*(.*)$", re.IGNORECASE)  # "Men: Challenger 15"
 _CHALLENGER = re.compile(r"\bchallenger(?:\s+tour)?\s*(\d{1,2})\b", re.IGNORECASE)
-# Named tiers, most specific first ("World Tour Finals" before anything else it contains).
+# Named tiers, most specific first. The labels changed over the seasons: "World Tour Platinum"
+# (2022-24), "World Events – Diamond" (from 2024-25), "World Tour Finals" then "PSA Squash Tour
+# Finals" (2025-26), "WSF & PSA Satellite".
 _NAMED_TIERS: Final = (
-    ("world tour finals", "world_tour_finals"),
+    ("tour finals", "world_tour_finals"),
     ("world championship", "world_championship"),
+    ("diamond", "diamond"),
     ("platinum", "platinum"),
     ("gold", "gold"),
     ("silver", "silver"),
     ("bronze", "bronze"),
     ("copper", "copper"),
+    ("satellite", "satellite"),
 )
 
 
