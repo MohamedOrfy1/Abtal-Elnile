@@ -29,7 +29,7 @@ from abtal.sports.contracts import (
     ValidationIssue,
 )
 from abtal.sports.contracts import EventRound as EventRound  # one set of rounds, from the kernel
-from abtal.sports.schemas import payload_from_row, validate_against
+from abtal.sports.schemas import example_row, payload_from_row, validate_against
 
 
 class BatchKind(StrEnum):
@@ -242,6 +242,45 @@ OPTIONAL_COLUMNS: Final = (
     "athlete_external_id",
 )
 EXTERNAL_ID: Final = re.compile(r"^[a-z][a-z0-9_]*:\S+$")
+
+
+# The template's common columns with an example each (API contracts, "CSV import format").
+# source_file is left out: uploaded source files aren't supported yet.
+TEMPLATE_EXAMPLES: Final = {
+    "source_ref": "nats-2026-row-1",
+    "source_url": "https://federation.example/results/nationals-2026.pdf",
+    "competition_name_en": "National Championships 2026",
+    "competition_name_ar": "بطولة الجمهورية 2026",
+    "competition_level": "national",
+    "round": "final",
+    "event_date": "2026-10-14",
+    "athlete_name_en": "Mariam Adel",
+    "athlete_name_ar": "مريم عادل",
+    "athlete_birth_date": "2003-05-02",
+    "athlete_club": "Smouha SC",
+    "athlete_external_id": "",
+    "rank": "1",
+}
+
+
+def csv_template(sport: SportPlugin) -> str:
+    """A sport's import template: the header and one example row, the sport's columns from its
+    ``csv_mapping()`` so the template never drifts from the schema."""
+    mapping = sport.csv_mapping()
+    discipline = mapping.example_discipline
+    category = sport.categories[0].key if sport.categories else ""
+    common = {"discipline": discipline, "category": category}
+    columns = [
+        *REQUIRED_COLUMNS,
+        *(name for name in OPTIONAL_COLUMNS if name != "source_file"),
+    ]
+    example = {name: common.get(name, TEMPLATE_EXAMPLES.get(name, "")) for name in columns}
+    example |= example_row(mapping)
+    out = io.StringIO(newline="")
+    writer = csv.DictWriter(out, fieldnames=list(example), lineterminator="\n")
+    writer.writeheader()
+    writer.writerow(example)
+    return out.getvalue()
 
 
 def external_key(sport_key: str, source_ref: str) -> str:

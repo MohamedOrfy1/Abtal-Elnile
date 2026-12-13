@@ -30,12 +30,14 @@ from abtal.modules.curation.domain import (
     Candidate,
     CurationError,
     InvalidInputError,
+    InvalidTransitionError,
     MatchStatus,
     NotAllowedError,
     NotReadyError,
     PublishOutcome,
     ReviewStatus,
     RowDraft,
+    SelfVerificationError,
     SkippedRow,
     SourceRun,
     StagedFilter,
@@ -47,6 +49,7 @@ from abtal.modules.curation.domain import (
     check_can_reject,
     check_can_verify,
     compare_birth_dates,
+    csv_template,
     draft_rows,
     draft_source_item,
     external_key,
@@ -62,6 +65,47 @@ from abtal.platform.ids import new_id
 from abtal.platform.unit_of_work import UnitOfWork, unit_of_work
 from abtal.sports.contracts import SportPlugin, StagedMatchIn
 from abtal.sports.registry import PluginRegistry, UnknownPluginError
+
+__all__ = [
+    "BATCH_COMPLETED",
+    "BATCH_UPLOADED",
+    "MAX_PUBLICATION",
+    "AthleteFields",
+    "Batch",
+    "BatchKind",
+    "BatchNotFoundError",
+    "BatchStatus",
+    "Candidate",
+    "CurationError",
+    "InvalidInputError",
+    "InvalidTransitionError",
+    "MatchStatus",
+    "NotAllowedError",
+    "NotReadyError",
+    "PublishOutcome",
+    "ReviewStatus",
+    "SelfVerificationError",
+    "SkippedRow",
+    "SourceRun",
+    "StagedFilter",
+    "StagedResult",
+    "StagedResultNotFoundError",
+    "confirm_athlete",
+    "correct_result",
+    "create_athlete_for",
+    "get_batch",
+    "get_staged",
+    "list_staged",
+    "publish",
+    "receive_csv",
+    "reject",
+    "retract_result",
+    "sport_template",
+    "stage_batch",
+    "stage_source_run",
+    "suggest_athletes",
+    "verify",
+]
 
 BATCH_UPLOADED = "ingestion.batch_uploaded.v1"
 BATCH_COMPLETED = "ingestion.batch_completed.v1"
@@ -601,6 +645,11 @@ def _reason(reason: str, missing: str) -> str:
 
 
 # ---------------------------------------------------------------- reading
+
+
+def sport_template(plugins: PluginRegistry, sport_key: str) -> str:
+    """The CSV import template for one sport (raises ``UnknownPluginError`` for an unknown one)."""
+    return csv_template(plugins.sport(sport_key))
 
 
 async def get_batch(uow: UnitOfWork, batch_id: UUID, principal: Principal) -> Batch:
