@@ -16,7 +16,7 @@ Abtal El Nile exposes two HTTP APIs and one event contract: a read-only public A
 | Filtering and sorting | Explicit query parameters per endpoint (`?sport=squash&gender=f`); `?sort=` accepts a documented list, prefix `-` for descending |
 | Errors | RFC 9457 problem details (`application/problem+json`) with `type`, `title`, `status`, `detail`, `instance`, `trace_id`; validation errors add an `errors` list with JSON pointers |
 | Public auth | Anonymous access allowed. An API key in `X-API-Key` raises rate limits; keys are issued by an admin and stored hashed |
-| Curation auth | `Authorization: Bearer <token>` from Keycloak (OIDC). Roles in the token: `curator`, `editor` |
+| Curation auth | `Authorization: Bearer <token>` from Keycloak (OIDC). Roles in the token: `curator`, `editor`. The HTMX console (`/console`) signs in through the authorization code flow with PKCE (client `abtal-web`) and keeps the tokens server-side in a Redis session; the browser holds only a random session ID (`HttpOnly`, `SameSite=Lax`, `Secure` in production), and every `POST` carries the session's CSRF token |
 | Rate limits | Anonymous: 60 requests per minute per IP. API key: 600 per minute. Headers `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; `429` with `Retry-After` when exceeded |
 | Caching | Public `GET`s send `ETag` and `Cache-Control: public, max-age, stale-while-revalidate`; conditional requests answer `304`. Cloudflare caches by URL, and workers purge affected URLs on events |
 | Idempotency | Every curation `POST` accepts `Idempotency-Key`; a repeated key within 24 h returns the first response instead of acting twice |

@@ -296,5 +296,5 @@ def test_production_refuses_to_start_on_local_default_secrets(
 
     assert uvicorn_calls == []
     [line] = [e for e in _events(stream) if e["event"] == "settings.local_defaults_in_production"]
-    assert line["settings"] == ["rabbitmq_url"]
+    assert line["settings"] == ["rabbitmq_url", "redis_url", "oidc_client_secret"]
     assert "s3cret" not in stream.getvalue()

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="panel sunk">
+  {% if message_key %}
+  <h1>{{ t(message_key) }}</h1>
+  {% endif %}
+  {% include "_failure.html" %}
+  {% if not console and (show_sign_in is not defined or show_sign_in) %}
+  <p><a class="button" href="/console/sign-in">{{ t("auth.sign_in") }}</a></p>
+  {% endif %}
+</div>
+{% endblock %}

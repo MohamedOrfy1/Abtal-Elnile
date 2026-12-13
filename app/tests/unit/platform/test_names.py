@@ -1,7 +1,7 @@
 """The Arabic and Latin name normalizer (ADR-006) and slugs."""
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from abtal.platform.names import normalize_name, slugify
@@ -31,6 +31,8 @@ def test_different_names_stay_different() -> None:
 
 
 @given(st.text(alphabet=st.characters(categories=["L", "M", "N", "P", "Z"]), max_size=40))
+@example("ﶠ")  # a ligature: decomposed into تجى, whose ى must still fold to ي
+@example("\N{BLACK-LETTER CAPITAL H}")  # a compatibility capital: decomposed, then folded
 def test_normalizing_twice_changes_nothing(name: str) -> None:
     once = normalize_name(name)
     assert normalize_name(once) == once

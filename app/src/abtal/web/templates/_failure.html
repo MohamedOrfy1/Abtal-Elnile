@@ -1,0 +1,8 @@
+{% if failure %}
+<div class="notice error" role="alert">
+  <strong>{{ t("error.title") }}:</strong> {{ t("error." ~ failure.key) }}
+  {% if failure.detail %}
+  <details><summary>{{ t("error.detail") }}</summary><p class="ltr" lang="en">{{ failure.detail }}</p></details>
+  {% endif %}
+</div>
+{% endif %}

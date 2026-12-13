@@ -1,0 +1,147 @@
+{% set pending = staged.review_status.value == "pending" %}
+{% set hx = 'hx-target="#staged" hx-swap="outerHTML"' %}
+<section id="staged" aria-live="polite">
+  <h1>{{ t.pick(staged.athlete.name_ar, staged.athlete.name_en) or t("queue.unnamed") }}</h1>
+  <p class="actions">
+    <span class="chip strong">{{ t("review." ~ staged.review_status.value) }}</span>
+    <span class="chip">{{ t("match." ~ staged.match_status.value) }}</span>
+    <span class="chip">{{ t.sport(staged.sport_key) }}</span>
+  </p>
+  {% if done %}<div class="notice" role="status">{{ t("done." ~ done) }}</div>{% endif %}
+  {% include "_failure.html" %}
+
+  <div class="columns">
+    <div>
+      <div class="panel">
+        <h2>{{ t("staged.as_staged") }}</h2>
+        <dl class="facts">
+          <dt>{{ t("staged.competition") }}</dt><dd>{{ t.pick(staged.competition_name_ar, staged.competition_name_en) }}</dd>
+          <dt>{{ t("staged.level") }}</dt><dd>{{ t("level." ~ staged.competition_level.value) }}</dd>
+          <dt>{{ t("staged.round") }}</dt><dd>{{ t("round." ~ staged.round.value) }}</dd>
+          <dt>{{ t("staged.date") }}</dt><dd>{{ t.date(staged.event_date) }}</dd>
+          <dt>{{ t("staged.discipline") }}</dt><dd>{{ t.pick(discipline.name_ar, discipline.name_en) if discipline else staged.discipline_key or "" }}</dd>
+          <dt>{{ t("staged.category") }}</dt><dd>{{ t.pick(category.name_ar, category.name_en) if category else staged.category_key or "" }}</dd>
+          <dt>{{ t("staged.rank") }}</dt><dd class="number">{{ staged.rank if staged.rank is not none else "" }}</dd>
+        </dl>
+        <h3 class="spaced">{{ t("staged.payload") }}</h3>
+        <dl class="facts ltr" lang="en">
+          {% for key, value in staged.payload.items() %}
+          <dt><code>{{ key }}</code></dt><dd>{{ value }}</dd>
+          {% endfor %}
+        </dl>
+        <h3 class="spaced">{{ t("staged.source") }}</h3>
+        {% if staged.source_url %}
+        <p><a href="{{ staged.source_url }}" rel="noopener noreferrer" target="_blank">{{ t("staged.open_source") }}</a></p>
+        {% else %}
+        <p class="meta">{{ t("staged.no_source") }}</p>
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h2>{{ t("staged.athlete_as_written") }}</h2>
+        <dl class="facts">
+          {% if staged.athlete.name_ar %}<dt>{{ t("staged.name_ar") }}</dt><dd lang="ar" dir="rtl">{{ staged.athlete.name_ar }}</dd>{% endif %}
+          {% if staged.athlete.name_en %}<dt>{{ t("staged.name_en") }}</dt><dd lang="en" class="ltr">{{ staged.athlete.name_en }}</dd>{% endif %}
+          {% if staged.athlete.birth_date %}<dt>{{ t("staged.birth_date") }}</dt><dd>{{ t.date(staged.athlete.birth_date) }}</dd>{% endif %}
+          {% if staged.athlete.club %}<dt>{{ t("staged.club") }}</dt><dd>{{ staged.athlete.club }}</dd>{% endif %}
+          {% if staged.athlete.external_id %}<dt>{{ t("staged.external_id") }}</dt><dd class="ltr"><code>{{ staged.athlete.external_id }}</code></dd>{% endif %}
+        </dl>
+      </div>
+
+      {% if staged.validation_errors %}
+      <div class="notice error">
+        <strong>{{ t("staged.problems") }}</strong>
+        <ul>{% for issue in staged.validation_errors %}<li class="ltr" lang="en"><code>{{ issue.pointer }}</code> {{ issue.message }}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>{{ t("match.title") }}</h2>
+        {% if staged.athlete_id and staged.athlete_id in people %}
+        {% set linked = people[staged.athlete_id] %}
+        <p><span class="meta">{{ t("match.current") }}:</span> <strong>{{ t.pick(linked.names.full_ar, linked.names.full_en) }}</strong></p>
+        {% endif %}
+        {% if pending %}
+        <h3>{{ t("match.candidates") }}</h3>
+        {% if staged.candidates %}
+        <ul class="plain">
+          {% for candidate in staged.candidates %}
+          {% set person = people.get(candidate.athlete_id) %}
+          <li class="candidate">
+            <span>
+              <strong>{{ t.pick(person.names.full_ar, person.names.full_en) if person else candidate.athlete_id }}</strong>
+              <span class="meta">{{ t("match.score", score=(candidate.score * 100) | round | int) }}{% if person and person.birth_date %} · {{ person.birth_date.year }}{% endif %}</span>
+            </span>
+            {% if candidate.athlete_id != staged.athlete_id %}
+            <form method="post" action="/console/staged/{{ staged.id }}/match" hx-post="/console/staged/{{ staged.id }}/match" {{ hx | safe }}>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="athlete_id" value="{{ candidate.athlete_id }}">
+              <button class="button secondary" type="submit">{{ t("match.confirm") }}</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="meta">{{ t("match.none") }}</p>
+        {% endif %}
+
+        <h3 class="spaced">{{ t("match.new_title") }}</h3>
+        <form class="stack" method="post" action="/console/staged/{{ staged.id }}/new-athlete" hx-post="/console/staged/{{ staged.id }}/new-athlete" {{ hx | safe }}>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="fields">
+            <label>{{ t("match.given_ar") }}<input type="text" name="given_name_ar" lang="ar" dir="rtl" value="{{ form.given_name_ar or '' }}"></label>
+            <label>{{ t("match.family_ar") }}<input type="text" name="family_name_ar" lang="ar" dir="rtl" value="{{ form.family_name_ar or '' }}"></label>
+            <label>{{ t("match.given_en") }}<input type="text" name="given_name_en" lang="en" dir="ltr" value="{{ form.given_name_en or '' }}"></label>
+            <label>{{ t("match.family_en") }}<input type="text" name="family_name_en" lang="en" dir="ltr" value="{{ form.family_name_en or '' }}"></label>
+            <label>{{ t("match.gender") }}
+              <select name="gender" required>
+                <option value="f"{% if form.gender == "f" or (not form.gender and category and category.gender.value == "f") %} selected{% endif %}>{{ t("gender.f") }}</option>
+                <option value="m"{% if form.gender == "m" or (not form.gender and category and category.gender.value == "m") %} selected{% endif %}>{{ t("gender.m") }}</option>
+              </select>
+            </label>
+            <label>{{ t("match.birth_date") }}<input type="date" name="birth_date" value="{{ form.birth_date or (staged.athlete.birth_date.isoformat() if staged.athlete.birth_date else '') }}"></label>
+          </div>
+          <p class="meta">{{ t("match.names_hint") }}</p>
+          <div><button class="button secondary" type="submit">{{ t("match.create") }}</button></div>
+        </form>
+        {% endif %}
+      </div>
+
+      <div class="panel sunk">
+        <h2>{{ t("review.title") }}</h2>
+        <dl class="facts">
+          <dt>{{ t("staged.entered_by") }}</dt><dd class="ltr">{{ staged.entered_by }}</dd>
+          {% if staged.verified_by %}<dt>{{ t("staged.verified_by") }}</dt><dd class="ltr">{{ staged.verified_by }}</dd>{% endif %}
+          {% if staged.rejection_reason %}<dt>{{ t("staged.rejected_because") }}</dt><dd>{{ staged.rejection_reason }}</dd>{% endif %}
+        </dl>
+        {% if staged.result_id %}<p class="meta">{{ t("staged.published_as", id=staged.result_id) }}</p>{% endif %}
+        {% if console.is_editor %}
+          {% if pending %}
+          <div class="actions spaced">
+            <form method="post" action="/console/staged/{{ staged.id }}/verify" hx-post="/console/staged/{{ staged.id }}/verify" {{ hx | safe }}>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="button" type="submit">{{ t("review.verify") }}</button>
+            </form>
+          </div>
+          <p class="meta">{{ t("review.verify_hint") }}</p>
+          <form class="stack spaced" method="post" action="/console/staged/{{ staged.id }}/reject" hx-post="/console/staged/{{ staged.id }}/reject" {{ hx | safe }}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>{{ t("review.reason") }}<textarea name="reason" required maxlength="2000">{{ form.reason or '' }}</textarea></label>
+            <div><button class="button secondary" type="submit">{{ t("review.reject") }}</button></div>
+          </form>
+          {% elif staged.review_status.value == "verified" %}
+          <form class="spaced" method="post" action="/console/staged/{{ staged.id }}/publish" hx-post="/console/staged/{{ staged.id }}/publish" {{ hx | safe }}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="button" type="submit">{{ t("review.publish") }}</button>
+          </form>
+          {% endif %}
+        {% else %}
+        <p class="meta">{{ t("review.editors_only") }}</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>

@@ -83,13 +83,20 @@ def test_local_default_secrets_are_fine_outside_production() -> None:
 def test_production_names_every_secret_left_at_its_local_default() -> None:
     settings = Settings(environment=Environment.PRODUCTION)
 
-    assert settings.unsafe_for_production() == ["database_url", "rabbitmq_url"]
+    assert settings.unsafe_for_production() == [
+        "database_url",
+        "rabbitmq_url",
+        "redis_url",
+        "oidc_client_secret",
+    ]
 
 
 def test_production_with_its_own_secrets_is_safe(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
     monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://app:s3cret@db:5432/abtal")
     monkeypatch.setenv("ABTAL_RABBITMQ_URL", "amqp://app:s3cret@mq:5672/abtal")
+    monkeypatch.setenv("ABTAL_REDIS_URL", "redis://:s3cret@redis:6379/0")
+    monkeypatch.setenv("ABTAL_OIDC_CLIENT_SECRET", "s3cret")
 
     assert Settings().unsafe_for_production() == []
 
@@ -98,4 +105,4 @@ def test_one_missing_secret_is_named_alone(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
     monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://app:s3cret@db:5432/abtal")
 
-    assert Settings().unsafe_for_production() == ["rabbitmq_url"]
+    assert Settings().unsafe_for_production() == ["rabbitmq_url", "redis_url", "oidc_client_secret"]
