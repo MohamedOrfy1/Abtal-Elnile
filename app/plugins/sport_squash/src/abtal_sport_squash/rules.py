@@ -34,13 +34,15 @@ LEVEL_FACTOR = {
 # PROVISIONAL like the table above. Challengers are named by their prize money in thousands of US
 # dollars (challenger_15), so they're weighed by size.
 TIER_FACTOR = {
-    "world_championship": 10,
+    "world_championship": 12,
     "world_tour_finals": 10,
+    "diamond": 10,  # the top World Events tier since 2024-25 (Egyptian Open, British Open)
     "platinum": 8,
     "gold": 6,
     "silver": 5,
     "bronze": 4,
     "copper": 3,
+    "satellite": 1,  # WSF & PSA Satellite events
 }
 CHALLENGER_FACTORS = ((20, 3), (9, 2), (0, 1))  # (prize money from, factor): 20k+, 9k+, the rest
 RESULTS_COUNTED = 4  # an athlete's best four results in the season
