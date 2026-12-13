@@ -1,5 +1,7 @@
 """The shared contract every source plug-in must pass (ADR-007; domain model)."""
 
+import re
+
 import pytest
 
 from abtal.sports.contracts import RawDocument, StagedMatchIn, StagedResultIn
@@ -8,6 +10,8 @@ from abtal.sports.testkit import SourceFixtures
 from tests.contract.plugins.cases import SourceCase
 
 pytestmark = pytest.mark.contract
+
+EXTERNAL_ID = re.compile(r"^[a-z][a-z0-9_]*:\S+$")  # as the curation core checks it
 
 
 class SavedPages:
@@ -48,18 +52,18 @@ def test_passes_the_start_up_checks(source_case: SourceCase) -> None:
 
 
 def test_plan_is_repeatable_and_names_https_pages(source_case: SourceCase) -> None:
-    since = _fixtures(source_case).since
-    first = list(source_case.plugin.plan(since))
+    fixtures = _fixtures(source_case)
+    first = list(source_case.plugin.plan(fixtures.since, fixtures.until))
 
-    assert first, "plan() must list at least one page for the fixture date"
-    assert first == list(source_case.plugin.plan(since))
+    assert first, "plan() must list at least one page for the fixture dates"
+    assert first == list(source_case.plugin.plan(fixtures.since, fixtures.until))
     assert all(task.url.startswith("https://") for task in first)
 
 
 def test_fetch_uses_only_the_client_it_is_given(source_case: SourceCase) -> None:
     fixtures = _fixtures(source_case)
     client = SavedPages(dict(fixtures.pages))
-    for task in source_case.plugin.plan(fixtures.since):
+    for task in source_case.plugin.plan(fixtures.since, fixtures.until):
         document = source_case.plugin.fetch(task, client)
         assert task.url in client.requested
         assert isinstance(document, RawDocument)
@@ -92,3 +96,24 @@ def test_staged_items_fit_the_sport_and_have_unique_source_keys(source_case: Sou
         else:
             issues = sport.validate(item.payload, item.schema_version, item.event.discipline)
         assert issues == [], (item.external_key, issues)
+
+
+def test_staged_athletes_represent_egypt(source_case: SourceCase) -> None:
+    for item in _parsed(source_case):
+        if isinstance(item, StagedMatchIn):
+            assert "EGY" in {side.nation for side in item.sides}, item.external_key
+        else:
+            assert item.athlete.nation == "EGY", item.external_key
+
+
+def test_athlete_ids_name_where_they_come_from(source_case: SourceCase) -> None:
+    athletes = [
+        athlete
+        for item in _parsed(source_case)
+        for athlete in (item.sides if isinstance(item, StagedMatchIn) else (item.athlete,))
+    ]
+    for athlete in athletes:
+        if athlete.external_id is not None:
+            assert EXTERNAL_ID.fullmatch(athlete.external_id), (
+                f"{athlete.external_id!r} must look like '<id source>:<id>', e.g. 'uipm:EGY-0042'"
+            )

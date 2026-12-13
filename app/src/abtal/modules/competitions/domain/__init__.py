@@ -122,6 +122,19 @@ class NewResult:
     payload: JsonObject
     schema_version: int
     source_url: str  # where a curator can check it (every result points to its source)
+    # The stored copy of the page it was read from, when an adapter fetched it (record_snapshot);
+    # otherwise the result points to its source_url.
+    source_document_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class SourceSnapshot:
+    """A page as an adapter fetched it, kept unchanged in the document store as evidence."""
+
+    url: str  # the page as fetched (results read from it may link somewhere more precise)
+    storage_key: str  # where the document store keeps the bytes
+    content_hash: str  # SHA-256 of the bytes
+    fetched_at: datetime
 
 
 @dataclass(frozen=True)
