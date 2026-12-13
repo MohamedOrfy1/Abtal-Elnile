@@ -5,7 +5,7 @@ A bilingual (Arabic/English) platform for Egyptian athletes across sports: profi
 Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, Architecture & ADRs, Domain Model & Schema, API & Contracts, and Infrastructure & Delivery Plan, plus `design-system.md` (exported from the design system artifact). Read the relevant one before changing an area. If code and docs disagree, stop and ask.
 
 ## Scope (v1)
-- Sports: squash, swimming, weightlifting, modern pentathlon.
+- Sports: squash, swimming, fencing, modern pentathlon. Fencing replaced weightlifting at build step 15 (PRD, "Sources checked").
 - Users: fans and media (read-only, no accounts); curators and editors (internal, sign in via Keycloak).
 - Data comes from public sources via source adapters or CSV import, always through curator review. Nothing is published without an editor. The first source is Wikipedia's PSA season pages for squash; SquashInfo, World Aquatics and PSA were dropped because their terms forbid automated access (PRD, "Sources checked").
 
@@ -74,7 +74,7 @@ Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, 
 12. Curator console (HTMX): upload, review queue, match, verify, publish; browser sign-in through Keycloak.
 13. Public API (`/v1`) and search (Meilisearch with our Arabic normalizer).
 14. Public pages (HTMX): search, athlete profile, rankings, records.
-15. Weightlifting and pentathlon plug-ins with their sources; freeze plug-in contract v1.
+15. Fencing and pentathlon plug-ins, pentathlon with the UIPM source; freeze plug-in contract v1.
 16. Production: k3s, Argo CD, Cloudflare Tunnel; load and chaos tests.
 
 Work one step per branch and pull request. Keep commits small and descriptive.

@@ -294,6 +294,7 @@ Installed plug-ins:
 | --- | --- | --- | --- | --- |
 | `sport_squash` | `placement_round` (W … R64), `matches_won`, and from schema v2 an optional PSA `tier` | Best of five games to 11, win by two (PAR-11); retired, walkover, conduct | Points table by placement, weighed by the PSA tier when a result has one and by competition level otherwise; best four results in the season count. **Provisional numbers**, to be replaced with the federation's table | None |
 | `sport_swimming` | `time_ms`, `pool_length_m`, `reaction_ms`, cumulative `splits_ms`, `status` (ok, dq, dns, dnf) | None | Best time per swimmer; equal times share a rank | Strictly faster than the current record |
+| `sport_fencing` | `placement`, `field_size`, `round_reached` (W … T256, pool), `pool` record | Pool bouts to 5 and elimination bouts to 15; a completed bout always has a winner; withdrawn, walkover, black card | Points table by placing bracket and competition level; best four results in the season count. **Provisional numbers** | None |
 
 Swimming has 43 disciplines (stroke, distance and course, `100_free_lcm`, relays like `4x100_medley_scm`); long and short course never mix in a ranking.
 
