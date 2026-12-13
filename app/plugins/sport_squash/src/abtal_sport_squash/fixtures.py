@@ -70,7 +70,7 @@ FIXTURES = SportFixtures(
             "tier_in_schema_v1", {"placement_round": "W", "tier": "gold"}, 1, frozenset({""})
         ),
         InvalidPayloadCase(
-            "unknown_tier", {"placement_round": "W", "tier": "diamond"}, 2, frozenset({"/tier"})
+            "unknown_tier", {"placement_round": "W", "tier": "emerald"}, 2, frozenset({"/tier"})
         ),
         InvalidPayloadCase(
             "challenger_without_prize",
