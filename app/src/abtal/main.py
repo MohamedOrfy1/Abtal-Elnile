@@ -7,6 +7,8 @@
   Kubernetes CronJob.
 - ``abtal migrate``: Alembic upgrade to head, then the sport catalog from the plug-ins, as an
   Argo CD PreSync Job.
+- ``abtal reindex``: rebuild the search index from Postgres (after a restore, or when the
+  indexed document changes shape).
 
 ``api``, ``worker`` and ``relay`` serve ``/health/live`` and ``/health/ready`` for their probes.
 Every mode loads the plug-in registry first and refuses to start if a plug-in
@@ -29,6 +31,7 @@ import abtal
 from abtal import adapter_runner, app, migrations, workers
 from abtal.modules.competitions import service as competitions
 from abtal.modules.competitions.domain import CatalogCounts
+from abtal.modules.search import service as search
 from abtal.platform import db
 from abtal.platform.logging import configure_logging
 from abtal.platform.settings import Settings
@@ -152,6 +155,30 @@ async def _sync_catalog(settings: Settings, plugins: PluginRegistry) -> CatalogC
         await database.dispose()
 
 
+def _reindex(settings: Settings) -> int:
+    logger.info("reindex.started")
+    try:
+        count = asyncio.run(_reindex_all(settings))
+    except search.SearchUnavailableError as exc:
+        logger.error("reindex.failed", error=str(exc))
+        return 1
+    logger.info("reindex.completed", athletes=count)
+    return 0
+
+
+async def _reindex_all(settings: Settings) -> int:
+    database = db.Database.from_settings(settings)
+    meili = search.MeiliClient.connect(
+        settings.meili_url, settings.meili_api_key.get_secret_value()
+    )
+    try:
+        async with unit_of_work(database) as uow:
+            return await search.reindex_all(uow, meili)
+    finally:
+        await meili.close()
+        await database.dispose()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="abtal", description="Abtal El Nile")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -176,6 +203,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("migrate", help="upgrade the database schema to the latest revision")
+    commands.add_parser("reindex", help="rebuild the search index from Postgres")
     return parser
 
 
@@ -199,4 +227,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_adapter(settings, args)
         case "migrate":
             return _migrate(settings)
+        case "reindex":
+            return _reindex(settings)
     return 0
