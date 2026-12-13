@@ -5,7 +5,9 @@ publishing); the public API will call the reads. Results come from the competiti
 service, the rules from the sport plug-in.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from uuid import UUID
 
 from abtal.modules.competitions import service as competitions
 from abtal.modules.rankings import repository as repo
@@ -23,16 +25,20 @@ from abtal.sports.contracts import RankedEntry, RankingInput, RankingKey
 from abtal.sports.registry import PluginRegistry
 
 __all__ = [
+    "AthleteRanking",
     "RankingKey",
     "RankingRow",
     "RecordKey",
     "RecordRow",
+    "athlete_rankings",
+    "athlete_records",
     "ranking",
     "ranking_keys_of",
     "rebuild_ranking",
     "rebuild_records",
     "record_keys_of",
     "records",
+    "sport_records",
 ]
 
 
@@ -74,3 +80,49 @@ async def records(uow: UnitOfWork, key: RecordKey) -> list[RecordRow]:
     """The record's history, newest first; the first row is the current record."""
     category_id = await competitions.category_id_of(uow, key.sport, key.category)
     return await repo.records(uow.session, key, category_id)
+
+
+async def sport_records(
+    uow: UnitOfWork, sport_key: str, *, include_history: bool = False
+) -> list[tuple[RecordKey, RecordRow]]:
+    """Every national record of a sport, keyed by discipline, category and condition."""
+    found = await repo.sport_records(uow.session, sport_key, include_history=include_history)
+    category_keys: dict[UUID, str] = {}
+    out = []
+    for discipline, category_id, condition, row in found:
+        if category_id not in category_keys:
+            category_keys[category_id] = await competitions.category_key_of(uow, category_id)
+        out.append((RecordKey(sport_key, discipline, category_keys[category_id], condition), row))
+    return out
+
+
+@dataclass(frozen=True)
+class AthleteRanking:
+    key: RankingKey
+    rank: int
+
+
+async def athlete_rankings(uow: UnitOfWork, athlete_id: UUID) -> list[AthleteRanking]:
+    """Every ranking the athlete appears in, newest season first."""
+    keys: dict[UUID, str] = {}
+    out = []
+    for sport, discipline, category_id, season, rank in await repo.athlete_rankings(
+        uow.session, athlete_id
+    ):
+        if category_id not in keys:
+            keys[category_id] = await competitions.category_key_of(uow, category_id)
+        out.append(AthleteRanking(RankingKey(sport, discipline, keys[category_id], season), rank))
+    return out
+
+
+async def athlete_records(uow: UnitOfWork, athlete_id: UUID) -> list[tuple[RecordKey, RecordRow]]:
+    """The national records the athlete holds now."""
+    keys: dict[UUID, str] = {}
+    out = []
+    for sport, discipline, category_id, condition, row in await repo.athlete_records(
+        uow.session, athlete_id
+    ):
+        if category_id not in keys:
+            keys[category_id] = await competitions.category_key_of(uow, category_id)
+        out.append((RecordKey(sport, discipline, keys[category_id], condition), row))
+    return out

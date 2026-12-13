@@ -207,3 +207,82 @@ async def records(session: AsyncSession, key: RecordKey, category_id: UUID) -> l
         )
         for row in rows.mappings()
     ]
+
+
+async def sport_records(
+    session: AsyncSession, sport_key: str, *, include_history: bool
+) -> list[tuple[str, UUID, str, RecordRow]]:
+    """Every record of a sport as (discipline, category ID, condition, row): the current ones,
+    and with ``include_history`` the previous holders too, newest first within each record."""
+    query = select(national_record).where(national_record.c.sport_key == sport_key)
+    if not include_history:
+        query = query.where(national_record.c.is_current)
+    rows = await session.execute(
+        query.order_by(
+            national_record.c.discipline_key,
+            national_record.c.category_id,
+            national_record.c.condition,
+            national_record.c.set_on.desc(),
+            national_record.c.is_current.desc(),
+        )
+    )
+    return [
+        (
+            row["discipline_key"],
+            row["category_id"],
+            row["condition"],
+            RecordRow(
+                result_id=row["result_id"],
+                athlete_id=row["athlete_id"],
+                performance=_performance(row["performance"]),
+                set_on=row["set_on"],
+                is_current=row["is_current"],
+            ),
+        )
+        for row in rows.mappings()
+    ]
+
+
+async def athlete_rankings(
+    session: AsyncSession, athlete_id: UUID
+) -> list[tuple[str, str, UUID, str, int]]:
+    """Every ranking the athlete is in, as (sport, discipline, category ID, season, rank)."""
+    rows = await session.execute(
+        select(
+            ranking_entry.c.sport_key,
+            ranking_entry.c.discipline_key,
+            ranking_entry.c.category_id,
+            ranking_entry.c.season,
+            ranking_entry.c.rank,
+        )
+        .where(ranking_entry.c.athlete_id == athlete_id)
+        .order_by(ranking_entry.c.season.desc(), ranking_entry.c.rank)
+    )
+    return [(r[0], r[1], r[2], r[3], r[4]) for r in rows.all()]
+
+
+async def athlete_records(
+    session: AsyncSession, athlete_id: UUID
+) -> list[tuple[str, str, UUID, str, RecordRow]]:
+    """The national records the athlete holds now."""
+    rows = await session.execute(
+        select(national_record)
+        .where(national_record.c.athlete_id == athlete_id, national_record.c.is_current)
+        .order_by(national_record.c.sport_key, national_record.c.discipline_key)
+    )
+    return [
+        (
+            row["sport_key"],
+            row["discipline_key"],
+            row["category_id"],
+            row["condition"],
+            RecordRow(
+                result_id=row["result_id"],
+                athlete_id=row["athlete_id"],
+                performance=_performance(row["performance"]),
+                set_on=row["set_on"],
+                is_current=row["is_current"],
+            ),
+        )
+        for row in rows.mappings()
+    ]
