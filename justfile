@@ -103,14 +103,15 @@ image-check tag="abtal:dev": (image tag) up
     # The containers join the stack's network and reach its services by name.
     stack=(--network abtal
         --env ABTAL_DATABASE_URL=postgresql+asyncpg://abtal:abtal@postgres:5432/abtal
-        --env ABTAL_RABBITMQ_URL=amqp://abtal:abtal@rabbitmq:5672/abtal)
+        --env ABTAL_RABBITMQ_URL=amqp://abtal:abtal@rabbitmq:5672/abtal
+        --env ABTAL_REDIS_URL=redis://redis:6379/0)
     containers=()
     trap 'docker rm --force "${containers[@]}" >/dev/null 2>&1 || true' EXIT
     probe() {  # probe <mode>: start it, wait for liveness, check readiness and JSON logs
         local name="abtal-check-$1-$$"
         containers+=("$name")
         docker run --detach --name "$name" "${stack[@]}" --publish 127.0.0.1::8000 {{tag}} "$1" >/dev/null
-        local port; port=$(docker port "$name" 8000/tcp | sed -n '1s/.*://p')
+        local port; port=$(docker port "$name" 8000/tcp | sed -n '1s/.*://p'); last_port=$port
         for _ in $(seq 30); do
             curl --fail --silent "http://127.0.0.1:$port/health/live" >/dev/null && break
             sleep 1
@@ -127,6 +128,8 @@ image-check tag="abtal:dev": (image tag) up
     test "$sources" = "wikipedia_squash" && echo "source plug-ins installed: $sources"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
     probe api
+    curl --fail --silent --output /dev/null "http://127.0.0.1:$last_port/console/static/htmx-2.0.4.min.js" && echo "console static files shipped"
+    test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$last_port/console/sign-in")" = 303 && echo "console sign-in redirects to Keycloak (state kept in Redis)"
     probe worker
     probe relay
     status=0; docker run --rm {{tag}} adapter no-such-source >/dev/null 2>&1 || status=$?
