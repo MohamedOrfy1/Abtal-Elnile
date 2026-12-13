@@ -25,7 +25,7 @@ from abtal.platform.sessions import RedisSessionStore, SessionStore
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry
 from abtal.sports.registry import PluginRegistry, load_registry
-from abtal.web import install_console
+from abtal.web import install_web
 
 SERVICE_NAME = "abtal-api"
 
@@ -85,5 +85,5 @@ def create_app(
     )
     app.include_router(public_api.router)
     app.include_router(curation_api.router)
-    install_console(app)
+    install_web(app)
     return app

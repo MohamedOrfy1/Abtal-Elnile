@@ -1,0 +1,15 @@
+{% macro badge(rank) -%}
+<span class="badge{% if rank in (1, 2, 3) %} p{{ rank }}{% elif rank is none %} none{% endif %}" aria-label="{{ rank if rank is not none else '–' }}">{{ rank if rank is not none else "–" }}</span>
+{%- endmacro %}
+
+{% macro result_row(r, t, link, show_athlete=False) -%}
+<a class="row lift" href="{{ link('/competitions/' ~ r.competition.id) }}">
+  {{ badge(r.rank) }}
+  <span class="body">
+    <span class="title">{{ r.athlete.display_name if show_athlete else r.competition.display_name }}</span>
+    <span class="meta">{{ t.date(r.event.event_date) }} · {{ t.sport(r.sport) }}{% if r.payload.tier %} · <span class="ltr">{{ r.payload.tier | replace("_", " ") | title }}</span>{% endif %}{% if r.performance and r.performance.unit == "ms" %} · <span class="ltr">{{ "%.2f" | format(r.performance.value / 1000) }}s</span>{% endif %}</span>
+  </span>
+  {% if r.supersedes %}<span class="tag">{{ t("site.result.corrected") }}</span>{% endif %}
+  {% if r.payload.placement_round %}<span class="tag{% if r.rank == 1 %} red{% endif %} ltr">{{ r.payload.placement_round }}</span>{% endif %}
+</a>
+{%- endmacro %}
