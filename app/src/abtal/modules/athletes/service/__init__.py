@@ -69,6 +69,7 @@ __all__ = [
     "add_alias",
     "affiliations",
     "athlete_by_external_id",
+    "current_affiliations",
     "get_athlete",
     "get_athlete_by_slug",
     "link_external_id",
@@ -284,3 +285,16 @@ async def _announce(
 ) -> None:
     payload = {"athlete_id": str(athlete_id), "changed_fields": changed_fields}
     await uow.record_event(new_event(ATHLETE_UPDATED, payload, actor), aggregate_id=athlete_id)
+
+
+async def current_affiliations(
+    uow: UnitOfWork, athlete_id: UUID, on: date
+) -> list[tuple[Affiliation, Organization]]:
+    """The athlete's affiliations valid on ``on``, each with its club or team."""
+    found = []
+    for item in await repo.affiliations(uow.session, athlete_id):
+        if item.valid_from <= on and (item.valid_to is None or on <= item.valid_to):
+            organization = await repo.get_organization(uow.session, item.organization_id)
+            if organization is not None:
+                found.append((item, organization))
+    return found

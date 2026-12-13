@@ -71,18 +71,26 @@ __all__ = [
     "SourceSnapshot",
     "UnknownInCatalogError",
     "add_event",
+    "athlete_results",
     "category_id_of",
+    "category_key_of",
     "correct_result",
     "create_competition",
+    "event_results",
     "events_of",
     "find_or_create_competition",
     "find_or_create_event",
     "get_competition",
+    "get_event",
     "get_result",
+    "list_competitions",
     "publish_result",
     "ranking_inputs",
     "record_snapshot",
     "retract_result",
+    "source_url_of",
+    "sport_name",
+    "superseded_by",
     "sync_catalog",
 ]
 
@@ -327,6 +335,59 @@ async def get_result(uow: UnitOfWork, result_id: UUID) -> Result | None:
     return await repo.get_result(uow.session, result_id)
 
 
+# ---------------------------------------------------------------- public reads
+
+
+async def list_competitions(
+    uow: UnitOfWork,
+    *,
+    sport_key: str | None = None,
+    level: CompetitionLevel | None = None,
+    country: str | None = None,
+    limit: int,
+    after: UUID | None = None,
+) -> list[Competition]:
+    return await repo.list_competitions(
+        uow.session,
+        sport_key=sport_key,
+        level=level.value if level else None,
+        country=country,
+        limit=limit,
+        after=after,
+    )
+
+
+async def get_event(uow: UnitOfWork, event_id: UUID) -> Event:
+    found = await repo.get_event(uow.session, event_id)
+    if found is None:
+        raise EventNotFoundError(f"no event {event_id}")
+    return found
+
+
+async def event_results(uow: UnitOfWork, event_id: UUID) -> list[Result]:
+    """The event's published results; superseded and retracted ones are history, not placings."""
+    return await repo.published_results_of_event(uow.session, event_id)
+
+
+async def athlete_results(
+    uow: UnitOfWork, athlete_id: UUID
+) -> list[tuple[Result, Event, Competition]]:
+    """The athlete's published results, newest first, with their events and competitions."""
+    return await repo.published_results_of_athlete(uow.session, athlete_id)
+
+
+async def superseded_by(uow: UnitOfWork, result_id: UUID) -> UUID | None:
+    return await repo.superseded_by(uow.session, result_id)
+
+
+async def source_url_of(uow: UnitOfWork, document_id: UUID) -> str | None:
+    return await repo.source_url_of(uow.session, document_id)
+
+
+async def category_key_of(uow: UnitOfWork, category_id: UUID) -> str:
+    return await repo.category_key(uow.session, category_id)
+
+
 async def _published(uow: UnitOfWork, result_id: UUID) -> Result:
     """The result, locked for this transaction; only a published one can change state."""
     found = await repo.get_result(uow.session, result_id, for_update=True)
@@ -386,3 +447,8 @@ async def _announce(uow: UnitOfWork, competition_id: UUID, actor: Actor) -> None
     await uow.record_event(
         new_event(COMPETITION_UPDATED, payload, actor), aggregate_id=competition_id
     )
+
+
+def sport_name(sport_key: str) -> tuple[str, str]:
+    """The sport's name in Arabic and English, as the catalog keeps it."""
+    return SPORT_NAMES.get(sport_key, (sport_key, sport_key.replace("_", " ").title()))
