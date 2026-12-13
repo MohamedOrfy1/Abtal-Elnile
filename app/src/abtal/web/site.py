@@ -360,10 +360,19 @@ def _recent_seasons(request: Request, sport_key: str, count: int = 5) -> list[st
 
 @router.get("/records")
 async def records_home(request: Request) -> Response:
+    """The first sport that holds national records (squash and fencing keep none)."""
     t = _translator(request)
-    first = public.sports(request.app.state.plugins, t.lang).items
-    with_records = [s for s in first if s.key != "squash"] or first
-    return RedirectResponse(_linker(t)(f"/records/{with_records[0].key}"), status_code=303)
+    sports = public.sports(request.app.state.plugins, t.lang).items
+    target = sports[0].key
+    async with unit_of_work(request.app.state.database) as uow:
+        for sport in sports:
+            found = await public.records(
+                uow, request.app.state.plugins, sport.key, t.lang, history=False
+            )
+            if found.items:
+                target = sport.key
+                break
+    return RedirectResponse(_linker(t)(f"/records/{target}"), status_code=303)
 
 
 @router.get("/records/{sport}")

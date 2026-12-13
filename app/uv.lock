@@ -6,6 +6,7 @@ requires-python = "==3.13.*"
 members = [
     "abtal",
     "abtal-source-wikipedia-squash",
+    "abtal-sport-fencing",
     "abtal-sport-squash",
     "abtal-sport-swimming",
 ]
@@ -105,6 +106,17 @@ requires-dist = [
     { name = "abtal", editable = "." },
     { name = "selectolax", specifier = ">=1.0.2" },
 ]
+
+[[package]]
+name = "abtal-sport-fencing"
+version = "0.1.0"
+source = { editable = "plugins/sport_fencing" }
+dependencies = [
+    { name = "abtal" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "abtal", editable = "." }]
 
 [[package]]
 name = "abtal-sport-squash"

@@ -114,7 +114,7 @@ A correction publishes a new result whose `supersedes_id` points at the old one,
 
 ## Plug-in contracts
 
-Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once weightlifting and pentathlon are built against it. Squash and swimming (build step 6) refined it: `validate` takes the discipline, `rank` receives every result in the window, and `performance` may return None. The first source (build step 11) refined it again: `plan` takes the window's end as well as its start, so a plan never depends on today's date; `EventIn` carries the competition level and round; and a source stages athletes representing Egypt only, with external IDs that name where they come from (`enwiki:Mostafa_Asal`).
+Plug-ins receive plain data and return plain data: no database sessions, no HTTP clients (except `SourcePlugin.fetch`, which gets a rate-limited client from the runner). Contract version 1 is frozen once fencing and pentathlon are built against it (fencing replaced weightlifting at build step 15). Squash and swimming (build step 6) refined it: `validate` takes the discipline, `rank` receives every result in the window, and `performance` may return None. The first source (build step 11) refined it again: `plan` takes the window's end as well as its start, so a plan never depends on today's date; `EventIn` carries the competition level and round; and a source stages athletes representing Egypt only, with external IDs that name where they come from (`enwiki:Mostafa_Asal`).
 
 ```python
 from typing import Protocol, Iterable

@@ -1,0 +1,22 @@
+[project]
+name = "abtal-sport-fencing"
+version = "0.1.0"
+description = "Fencing for Abtal El Nile: placings out of a field, elimination bouts, the points-table ranking."
+requires-python = ">=3.13,<3.14"
+dependencies = ["abtal"]
+
+[project.entry-points."abtal.sports"]
+fencing = "abtal_sport_fencing:plugin"
+
+[project.entry-points."abtal.contract_fixtures"]
+fencing = "abtal_sport_fencing.fixtures:FIXTURES"
+
+[tool.uv.sources]
+abtal = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abtal_sport_fencing"]

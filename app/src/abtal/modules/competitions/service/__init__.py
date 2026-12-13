@@ -103,7 +103,7 @@ RESULT_RETRACTED = "result.retracted.v1"
 SPORT_NAMES = {
     "squash": ("إسكواش", "Squash"),
     "swimming": ("سباحة", "Swimming"),
-    "weightlifting": ("رفع أثقال", "Weightlifting"),
+    "fencing": ("مبارزة", "Fencing"),
     "pentathlon": ("خماسي حديث", "Modern pentathlon"),
 }
 
