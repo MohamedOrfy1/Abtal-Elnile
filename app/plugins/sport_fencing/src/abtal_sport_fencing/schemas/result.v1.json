@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/fencing/result/1",
+  "title": "Fencing result: a fencer's final placing in an individual event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["placement"],
+  "properties": {
+    "placement": {
+      "description": "Final placing; both losing semi-finalists place 3rd.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "field_size": {
+      "description": "How many fencers took part.",
+      "type": "integer",
+      "minimum": 2
+    },
+    "round_reached": {
+      "description": "Where the fencer went out: W won; F lost the final; SF a semi-final; T8 to T256 that table of the direct elimination; pool did not leave the pools.",
+      "enum": ["W", "F", "SF", "T8", "T16", "T32", "T64", "T128", "T256", "pool"]
+    },
+    "pool": {
+      "description": "The fencer's pool record.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["victories", "defeats"],
+      "properties": {
+        "victories": { "type": "integer", "minimum": 0 },
+        "defeats": { "type": "integer", "minimum": 0 },
+        "touches_scored": { "type": "integer", "minimum": 0 },
+        "touches_received": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

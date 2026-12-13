@@ -5,7 +5,7 @@ client, except ``SourcePlugin.fetch``, which is handed the runner's rate-limited
 plug-in needs nothing but this module: frozen dataclasses for the data, protocols for the plug-ins.
 
 Version 1 is shaped by squash and swimming (build step 6) and the first source (build step 11),
-and frozen once weightlifting and pentathlon are built against it. After that, a breaking change
+and frozen once fencing and pentathlon are built against it. After that, a breaking change
 means version 2.
 """
 
