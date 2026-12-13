@@ -31,7 +31,13 @@ def _upper(value: object) -> object:
 # Secrets whose defaults are the local stack's throwaway credentials (compose.yaml). Fine on a
 # laptop; in production each must come from its Sealed Secret, so a default there means the
 # Secret is missing or misnamed.
-LOCAL_ONLY_SECRETS = ("database_url", "rabbitmq_url", "redis_url", "oidc_client_secret")
+LOCAL_ONLY_SECRETS = (
+    "database_url",
+    "rabbitmq_url",
+    "redis_url",
+    "oidc_client_secret",
+    "meili_api_key",
+)
 
 LogLevel = Annotated[Literal["DEBUG", "INFO", "WARNING", "ERROR"], BeforeValidator(_upper)]
 
@@ -88,6 +94,11 @@ class Settings(BaseSettings):
     # holds a random session ID; the tokens never leave the server.
     redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     session_ttl_s: int = Field(default=8 * 3600, ge=60)  # a working day, renewed on each visit
+
+    # Athlete search (ADR-006). The API searches with this key and the worker indexes with it;
+    # production gives each a scoped key from its Sealed Secret.
+    meili_url: str = "http://localhost:7700"
+    meili_api_key: SecretStr = SecretStr("abtal-local-master-key")
 
     # Largest CSV a curator may upload (10,000 rows fit in about 2 MB).
     csv_max_bytes: int = Field(default=5_000_000, ge=1)

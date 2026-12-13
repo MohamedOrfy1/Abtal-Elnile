@@ -296,5 +296,16 @@ def test_production_refuses_to_start_on_local_default_secrets(
 
     assert uvicorn_calls == []
     [line] = [e for e in _events(stream) if e["event"] == "settings.local_defaults_in_production"]
-    assert line["settings"] == ["rabbitmq_url", "redis_url", "oidc_client_secret"]
+    assert line["settings"] == ["rabbitmq_url", "redis_url", "oidc_client_secret", "meili_api_key"]
     assert "s3cret" not in stream.getvalue()
+
+
+def test_reindex_fails_cleanly_when_search_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ABTAL_MEILI_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("ABTAL_DATABASE_URL", UNREACHABLE_POSTGRES)
+    stream = _json_logs(monkeypatch)
+
+    assert main.main(["reindex"]) == 1
+
+    [line] = [e for e in _events(stream) if e["event"] == "reindex.failed"]
+    assert "unreachable" in line["error"]
