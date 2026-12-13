@@ -71,13 +71,13 @@ Settings come from environment variables (`.env` is loaded by `just`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry |
+| `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry. In `production`, every run mode refuses to start (exit 4) while a secret below is still at its local default |
 | `ABTAL_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `ABTAL_LOG_FORMAT` | `auto` | `console`, `json`, or `auto`: console on a terminal, JSON otherwise |
 | `ABTAL_HTTP_HOST`, `ABTAL_HTTP_PORT` | `127.0.0.1`, `8000` | Where `api`, `worker` and `relay` listen; the image sets `0.0.0.0` |
-| `ABTAL_DATABASE_URL` | the local stack's `abtal` database | `postgresql+asyncpg://...`; never logged |
+| `ABTAL_DATABASE_URL` | the local stack's `abtal` database | `postgresql+asyncpg://...`; a secret: never logged, and required in production |
 | `ABTAL_DATABASE_POOL_SIZE` | `5` | Connections per process (plus as many overflow) |
-| `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; never logged |
+| `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; a secret: never logged, and required in production |
 | `ABTAL_RELAY_BATCH_SIZE`, `ABTAL_RELAY_POLL_INTERVAL_S` | `100`, `0.5` | Events per relay transaction; pause when the outbox is empty |
 | `ABTAL_CONSUMER_MAX_ATTEMPTS`, `ABTAL_CONSUMER_RETRY_DELAY_S` | `5`, `10` | Attempts before a message goes to the dead-letter queue; wait between attempts |
 | `ABTAL_OIDC_ISSUER`, `ABTAL_OIDC_AUDIENCE` | the local realm, `abtal-api` | Which Keycloak tokens the curation API accepts (ADR-010) |
