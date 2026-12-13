@@ -83,6 +83,10 @@ Settings come from environment variables (`.env` is loaded by `just`):
 | `ABTAL_OIDC_ISSUER`, `ABTAL_OIDC_AUDIENCE` | the local realm, `abtal-api` | Which Keycloak tokens the curation API accepts (ADR-010) |
 | `ABTAL_OIDC_JWKS_URL` | the issuer's `/protocol/openid-connect/certs` | Where Keycloak's signing keys are fetched (cached ten minutes) |
 | `ABTAL_CSV_MAX_BYTES` | `5000000` | Largest CSV a curator may upload |
+| `ABTAL_PUBLIC_URL` | `http://localhost:8000` | Where people reach the app; Keycloak sends the browser back to `<public_url>/console/auth/callback` |
+| `ABTAL_OIDC_CLIENT_ID`, `ABTAL_OIDC_CLIENT_SECRET` | `abtal-web`, the local realm's secret | The console's confidential Keycloak client; the secret is required in production |
+| `ABTAL_REDIS_URL` | the local stack's Redis | Console sessions; a secret: required in production |
+| `ABTAL_SESSION_TTL_S` | `28800` (8 hours) | How long a console session lasts without a visit |
 | `ABTAL_ADAPTER_CONTACT` | unset | How a site can reach whoever runs the adapters (an email address or web page), sent in the User-Agent. `abtal adapter` refuses to run without it |
 | `ABTAL_DOCUMENT_STORE_DIR` | `var/documents` | Where adapters keep the raw pages they fetch (R2 in production, build step 16) |
 | `ABTAL_ADAPTER_WINDOW_DAYS` | `365` | How far back a run looks when `--since` isn't given |
@@ -169,7 +173,21 @@ Locally, get a token with the dev client: `curl -d grant_type=password -d client
 
 Corrections and retractions (build step 10) work on published results only. A correction is the whole corrected result, rank and payload, checked by the plug-in again and published as a new result whose `supersedes_id` points at the old one; the old one becomes `superseded` and never changes. A retraction keeps its reason on the result. Both are editor-only, audited, and announced as `result.corrected.v1` or `result.retracted.v1`, which the rankings and records consumers already rebuild from.
 
-Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` header, uploaded source files, and the HTMX console (build step 12).
+Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` header and uploaded source files.
+
+### Curator console (`/console`, build step 12)
+
+The same workflow in the browser, Arabic first (right to left) with an English switch: upload a CSV and follow its batch, filter the review queue, open a staged result, confirm a suggested athlete or create one, then (editors) verify, reject with a reason, and publish one result or a selection. Locally, run `just dev` and open <http://localhost:8000/console>; sign in as `curator` / `curator` or `editor` / `editor`.
+
+- **Sign-in:** the authorization code flow with PKCE through Keycloak's `abtal-web` client. The access token is checked by the same verifier as the API's bearer tokens, and every page requires the `curator` role (editors have it).
+- **Sessions** live in Redis; the browser holds only a random ID in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), and the tokens never reach it. Redis keys hold a hash of the ID. Tokens are refreshed shortly before they expire; when Keycloak refuses a refresh, the curator signs in again. Losing Redis only signs curators out.
+- **CSRF:** every `POST` carries the session's token, as the `X-CSRF-Token` header that HTMX sends or a `csrf_token` form field.
+- **Same rules as the API:** pages call the module services, never the HTTP API, so roles, four eyes, audit and the outbox apply unchanged; an import-linter contract keeps `abtal.web` on services only.
+- **HTMX, progressively:** each action is a plain form. With HTMX the server answers with the changed part of the page (errors keep their 4xx status and are swapped in too); without JavaScript, with a redirect to the full page. While a batch is staged, its page asks again every two seconds.
+- **Headers:** a strict Content Security Policy (scripts from the app only; HTMX 2.0.4 is vendored, checked against its npm tarball), `no-store` on pages, no framing.
+- **Design:** `docs/design-system.md`: Flag Red, ink and paper, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing moves.
+
+Not built yet in the console: corrections and retractions (the API has them), merges, editing a staged result, and starting an adapter run.
 
 ## Source adapters (ADR-007)
 
@@ -237,12 +255,12 @@ To add a plug-in: create `app/plugins/<name>/` with its package, schemas and fix
 | Path | What it holds |
 | --- | --- |
 | `app/` | The Python application: uv workspace root and all tool config (`pyproject.toml`) |
-| `app/src/abtal/` | `main` (CLI), `app` (API process), `workers` (worker, relay), `adapter_runner`, `migrations` (Alembic, shipped in the image); `platform` (settings, logging, telemetry, HTTP base, database, unit of work, outbox, inbox, relay, consumers), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
+| `app/src/abtal/` | `main` (CLI), `app` (API process), `workers` (worker, relay), `adapter_runner`, `migrations` (Alembic, shipped in the image); `web` (the console's templates, routes and static files); `platform` (settings, logging, telemetry, HTTP base, database, unit of work, outbox, inbox, relay, consumers, sign-in and sessions), `sports` kernel, and `modules/` (each with `api`, `service`, `domain`, `repository` layers) |
 | `app/tools/` | Developer tooling, not shipped in the image (OpenAPI export) |
 | `app/Dockerfile` | The one image for all run modes |
 | `contracts/` | Generated OpenAPI spec (`just contracts`) and event schemas (`events/`) |
 | `app/plugins/` | Sport and source plug-ins, one package each (workspace members) |
-| `app/tests/` | `unit`, `integration` (Testcontainers: real Postgres and RabbitMQ, same images as `compose.yaml`), `contract`, `e2e` |
+| `app/tests/` | `unit`, `integration` (Testcontainers: real Postgres, RabbitMQ and Redis, same images as `compose.yaml`), `contract`, `e2e` |
 | `docs/` | Design documents |
 
 Module boundaries are enforced by [import-linter](https://import-linter.readthedocs.io/) contracts in `app/pyproject.toml`.
