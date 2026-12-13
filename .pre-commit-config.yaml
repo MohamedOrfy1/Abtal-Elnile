@@ -1,6 +1,8 @@
 # Python tools run from app/'s locked environment (`uv run`), so pre-commit,
 # `just lint` and CI always use the same versions from uv.lock.
 default_install_hook_types: [pre-commit]
+# Vendored files stay byte-for-byte as published (HTMX is checked against its npm tarball).
+exclude: ^app/src/abtal/web/static/(htmx-[0-9.]+\.min\.js|podium-mark\.svg)$
 fail_fast: false
 
 repos:

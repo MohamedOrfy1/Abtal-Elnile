@@ -1,0 +1,468 @@
+/* The curator console, from docs/design-system.md: Flag Red, ink and paper; Changa for what is
+   seen first, IBM Plex Sans Arabic for what is read; no shadows, no gradients, nothing moves.
+   Logical properties (inline-start/end) so one stylesheet serves Arabic (rtl) and English. */
+
+:root {
+  --red-600: #c8102e;
+  --red-700: #a00d25;
+  --ink: #111111;
+  --ink-muted: #55524c;
+  --on-ink-muted: #d9d6ce;
+  --on-brand: #ffffff;
+  --paper: #fafaf7;
+  --surface: #ffffff;
+  --surface-sunk: #efede6;
+  --line: #e4e1d8;
+  --line-strong: #8a867d;
+
+  --display: Changa, Tahoma, sans-serif;
+  --text: "IBM Plex Sans Arabic", Tahoma, sans-serif;
+
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+  --space-9: 40px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-row: 20px;
+  --radius-panel: 32px;
+  --radius-pill: 999px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 17px; /* web-body */
+  line-height: 1.8;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--red-700);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  top: -100px;
+  background: var(--ink);
+  color: var(--on-brand);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+}
+
+.skip:focus {
+  top: var(--space-3);
+}
+
+/* ---------------------------------------------------------------- header */
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-9);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.brand img {
+  width: 36px;
+  height: 28px;
+}
+
+.brand small {
+  display: block;
+  font-family: var(--text);
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.nav {
+  display: flex;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.nav a,
+.nav button {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 17px; /* web-nav */
+  color: var(--ink);
+  text-decoration: none;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background: none;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.nav a:hover,
+.nav button:hover {
+  border-color: var(--ink);
+}
+
+.nav a[aria-current="page"] {
+  background: var(--ink);
+  color: var(--on-brand);
+}
+
+.who {
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.nav form {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- page */
+
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-9) var(--space-6);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 0 0 var(--space-3);
+}
+
+h1 {
+  font-size: 48px; /* web-h2 */
+}
+
+h2 {
+  font-size: 26px; /* web-card-title */
+  margin-top: var(--space-5);
+}
+
+h3 {
+  font-size: 22px; /* web-row-title */
+}
+
+.meta {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  padding: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.panel.sunk {
+  background: var(--surface-sunk);
+  border-color: var(--surface-sunk);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-9);
+}
+
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+
+  .top,
+  main {
+    padding-inline: var(--space-3);
+  }
+}
+
+/* ---------------------------------------------------------------- messages */
+
+.notice {
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+  border: 2px solid var(--ink);
+  background: var(--surface);
+}
+
+.notice.error {
+  border-color: var(--red-600);
+}
+
+.notice.error strong {
+  color: var(--red-700);
+}
+
+.notice details {
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+/* ---------------------------------------------------------------- buttons and chips */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: var(--on-brand);
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 17px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--red-700);
+  border-color: var(--red-700);
+}
+
+.button.secondary {
+  background: none;
+  color: var(--ink);
+}
+
+.button.secondary:hover {
+  background: var(--ink);
+  color: var(--on-brand);
+  border-color: var(--ink);
+}
+
+.button[disabled] {
+  background: var(--surface-sunk);
+  border-color: var(--line-strong);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+.chip {
+  display: inline-block;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: nowrap;
+}
+
+.chip.strong {
+  background: var(--ink);
+  color: var(--on-brand);
+}
+
+.chip.problem {
+  border-color: var(--red-600);
+  color: var(--red-700);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* ---------------------------------------------------------------- forms */
+
+form.stack {
+  display: grid;
+  gap: var(--space-3);
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  font-weight: 500;
+}
+
+input[type="text"],
+input[type="date"],
+input[type="file"],
+select,
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  min-height: 44px;
+}
+
+textarea {
+  min-height: 88px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.filters {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: end;
+  margin-bottom: var(--space-4);
+}
+
+/* ---------------------------------------------------------------- tables */
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: start;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+th {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr:hover {
+  background: var(--paper);
+}
+
+td a {
+  font-weight: 700;
+}
+
+.number {
+  font-family: var(--display);
+  font-weight: 700;
+}
+
+dl.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+dl.facts dt {
+  color: var(--ink-muted);
+}
+
+dl.facts dd {
+  margin: 0;
+}
+
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.candidate {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pager {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.spaced {
+  margin-top: var(--space-3);
+}
+
+.fields input,
+.fields select,
+form.stack textarea,
+form.stack select,
+form.stack input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.panel > :first-child {
+  margin-top: 0;
+}

@@ -1,0 +1,61 @@
+<section id="queue">
+  {% include "_failure.html" %}
+  {% if published %}
+  {% set ok = published | selectattr("published") | list | length %}
+  <div class="notice" role="status">{{ t("queue.published", published=ok, failed=published | length - ok) }}</div>
+  {% endif %}
+  {% if items %}
+  <form method="post" action="/console/publications"
+        hx-post="/console/publications" hx-target="#queue" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if filters.review_status %}<input type="hidden" name="review_status" value="{{ filters.review_status.value }}">{% endif %}
+    {% if filters.sport_key %}<input type="hidden" name="sport" value="{{ filters.sport_key }}">{% endif %}
+    {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {% if console.is_editor %}<th scope="col"><span class="meta">{{ t("queue.col.select") }}</span></th>{% endif %}
+            <th scope="col">{{ t("queue.col.athlete") }}</th>
+            <th scope="col">{{ t("queue.col.event") }}</th>
+            <th scope="col">{{ t("queue.col.date") }}</th>
+            <th scope="col">{{ t("queue.col.rank") }}</th>
+            <th scope="col">{{ t("queue.col.status") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+          <tr>
+            {% if console.is_editor %}
+            <td>{% if item.review_status.value == "verified" %}<input type="checkbox" name="staged_result_ids" value="{{ item.id }}" aria-label="{{ t('queue.col.select') }}">{% endif %}</td>
+            {% endif %}
+            <td><a href="/console/staged/{{ item.id }}">{{ t.pick(item.athlete.name_ar, item.athlete.name_en) or t("queue.unnamed") }}</a>
+              <div class="meta">{{ t.sport(item.sport_key) }}</div></td>
+            <td>{{ t.pick(item.competition_name_ar, item.competition_name_en) }}</td>
+            <td>{{ t.date(item.event_date) }}</td>
+            <td class="number">{{ item.rank if item.rank is not none else "" }}</td>
+            <td>
+              <span class="chip strong">{{ t("review." ~ item.review_status.value) }}</span>
+              <span class="chip">{{ t("match." ~ item.match_status.value) }}</span>
+              {% if item.validation_errors %}<span class="chip problem">{{ t("queue.problems", count=item.validation_errors | length) }}</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if console.is_editor %}
+    <div class="actions spaced">
+      <button class="button" type="submit">{{ t("queue.publish") }}</button>
+      <span class="meta">{{ t("queue.publish_hint") }}</span>
+    </div>
+    {% endif %}
+  </form>
+  {% else %}
+  <div class="panel sunk"><p>{{ t("queue.empty") }}</p></div>
+  {% endif %}
+  <nav class="pager">
+    {% if first_query is not none %}<a class="button secondary" href="/console/queue?{{ first_query }}" hx-get="/console/queue?{{ first_query }}" hx-target="#queue" hx-swap="outerHTML" hx-push-url="true">{{ t("queue.first") }}</a>{% endif %}
+    {% if next_query %}<a class="button secondary" href="/console/queue?{{ next_query }}" hx-get="/console/queue?{{ next_query }}" hx-target="#queue" hx-swap="outerHTML" hx-push-url="true">{{ t("queue.next") }}</a>{% endif %}
+  </nav>
+</section>

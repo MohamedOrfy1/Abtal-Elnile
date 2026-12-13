@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% set active = "queue" %}
+{% block title %}{{ t("staged.title") }}{% endblock %}
+{% block main %}
+<p><a href="/console/queue">{{ t("staged.back") }}</a></p>
+{% include "_staged.html" %}
+{% endblock %}
