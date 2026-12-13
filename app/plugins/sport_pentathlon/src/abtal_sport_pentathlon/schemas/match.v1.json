@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/pentathlon/match/1",
+  "title": "Pentathlon fencing bout: one-touch ranking-round or elimination bout",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "touches",
+    "outcome"
+  ],
+  "properties": {
+    "round": {
+      "enum": [
+        "ranking",
+        "bonus",
+        "elimination"
+      ]
+    },
+    "touches": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "side_1",
+        "side_2"
+      ],
+      "properties": {
+        "side_1": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "side_2": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "outcome": {
+      "enum": [
+        "completed",
+        "double_defeat",
+        "walkover"
+      ]
+    }
+  }
+}

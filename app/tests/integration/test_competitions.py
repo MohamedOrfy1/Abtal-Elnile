@@ -83,9 +83,10 @@ async def test_the_catalog_mirrors_the_installed_plugins(
     async with db.engine.connect() as connection:
         category_ids_after = set(await connection.scalars(select(repo.category.c.id)))
 
-    assert catalog == CatalogCounts(sports=3, disciplines=47, categories=23)
+    assert catalog == CatalogCounts(sports=4, disciplines=48, categories=30)
     assert {(s["key"], s["name_en"], s["plugin_version"]) for s in sports} == {
         ("fencing", "Fencing", "0.1.0"),
+        ("pentathlon", "Modern pentathlon", "0.1.0"),
         ("squash", "Squash", "0.1.0"),
         ("swimming", "Swimming", "0.1.0"),
     }

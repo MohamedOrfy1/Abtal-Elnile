@@ -7,6 +7,7 @@ members = [
     "abtal",
     "abtal-source-wikipedia-squash",
     "abtal-sport-fencing",
+    "abtal-sport-pentathlon",
     "abtal-sport-squash",
     "abtal-sport-swimming",
 ]
@@ -111,6 +112,17 @@ requires-dist = [
 name = "abtal-sport-fencing"
 version = "0.1.0"
 source = { editable = "plugins/sport_fencing" }
+dependencies = [
+    { name = "abtal" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "abtal", editable = "." }]
+
+[[package]]
+name = "abtal-sport-pentathlon"
+version = "0.1.0"
+source = { editable = "plugins/sport_pentathlon" }
 dependencies = [
     { name = "abtal" },
 ]
