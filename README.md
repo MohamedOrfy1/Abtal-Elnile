@@ -62,7 +62,7 @@ One image, five run modes, one per workload (ADR-001):
 | `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | Postgres answers |
 | `abtal worker` | Event consumers: `csv_import` stages uploaded CSVs; `rankings` and `records` rebuild read models when results are published | Postgres and RabbitMQ answer |
 | `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
-| `abtal adapter <source>` | One run of a source plug-in, for its Kubernetes CronJob | (a Job: no probes) |
+| `abtal adapter <source> [--since DATE] [--until DATE]` | One run of a source plug-in: fetch, keep and parse its pages, stage the results for review. For its Kubernetes CronJob | (a Job: no probes) |
 | `abtal migrate` | Alembic upgrade to head, then the sport catalog from the plug-ins, as a PreSync Job before each deploy | (a Job: no probes) |
 
 `api`, `worker` and `relay` serve `/health/live` and `/health/ready`. Locally, run the background modes next to the API on their own ports: `uv run --directory app abtal worker --port 8001` and `... abtal relay --port 8002`.
@@ -83,6 +83,10 @@ Settings come from environment variables (`.env` is loaded by `just`):
 | `ABTAL_OIDC_ISSUER`, `ABTAL_OIDC_AUDIENCE` | the local realm, `abtal-api` | Which Keycloak tokens the curation API accepts (ADR-010) |
 | `ABTAL_OIDC_JWKS_URL` | the issuer's `/protocol/openid-connect/certs` | Where Keycloak's signing keys are fetched (cached ten minutes) |
 | `ABTAL_CSV_MAX_BYTES` | `5000000` | Largest CSV a curator may upload |
+| `ABTAL_ADAPTER_CONTACT` | unset | How a site can reach whoever runs the adapters (an email address or web page), sent in the User-Agent. `abtal adapter` refuses to run without it |
+| `ABTAL_DOCUMENT_STORE_DIR` | `var/documents` | Where adapters keep the raw pages they fetch (R2 in production, build step 16) |
+| `ABTAL_ADAPTER_WINDOW_DAYS` | `365` | How far back a run looks when `--since` isn't given |
+| `ABTAL_ADAPTER_TIMEOUT_S`, `ABTAL_ADAPTER_MAX_ATTEMPTS`, `ABTAL_ADAPTER_MAX_PAGE_BYTES` | `30`, `4`, `20000000` | Per request: timeout, attempts (with backoff), largest page accepted |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OpenTelemetry Collector (OTLP/HTTP); unset means spans are recorded but not exported |
 
 What every HTTP process does:
@@ -167,6 +171,32 @@ Corrections and retractions (build step 10) work on published results only. A co
 
 Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` header, uploaded source files, and the HTMX console (build step 12).
 
+## Source adapters (ADR-007)
+
+A source adapter fetches results from a public site and stages them for the same review as a CSV row: nothing from an adapter is published until a curator confirms the athlete and an editor verifies and publishes it. Before an adapter is written, the source's robots.txt and terms of use are read; SquashInfo, World Aquatics and PSA were dropped because their terms forbid automated access (PRD, "Sources checked").
+
+One run of `abtal adapter <source>`:
+
+1. The plug-in's `plan(since, until)` lists the pages for the window (by default the past year up to today).
+2. Each page is fetched through the runner's polite client (`adapter_runner/polite_client.py`):
+   - robots.txt is read once per site, and a page it disallows is never requested;
+   - one request at a time per site, spaced by the plug-in's rate limit or a longer crawl-delay;
+   - timeouts, 429 and 5xx are retried with backoff, honouring `Retry-After`;
+   - the User-Agent names the project and `ABTAL_ADAPTER_CONTACT`;
+   - pages over the size cap are refused.
+3. The page is kept unchanged in the document store under its source and SHA-256 (`wikipedia_squash/0b/0b2c…`), then parsed by the plug-in. The copy is kept even when parsing fails, so a parser can be fixed against the exact bytes.
+4. Everything parsed is staged as one `adapter` batch in one transaction. Each page becomes a `snapshot` source document pointing at its copy; each result is checked and matched like a CSV row and remembers that document, which its published result then points to. Rows are entered by `adapter:<source>`, so any editor may verify them. A re-run stages nothing twice, and stores an unchanged page once.
+
+A page that fails doesn't stop the others: the run stages what it got and exits 1. Exit 2 means an unknown source; exit 3, no contact or a window that ends before it starts.
+
+The first source is `wikipedia_squash`: Wikipedia's PSA season pages ("2025–26 PSA Squash Tour"), from 2022–23 on. Each season's calendar names the champion, runner-up, semi-finalists and quarter-finalists of every men's and women's draw; each Egyptian among them becomes a staged squash result (`placement_round` W, F, SF or QF, at the world level, round `draw`). A linked player gets the external ID `enwiki:<article>`, so the next run matches them straight away; each row links to the exact revision it was read from. Wikipedia's content is CC BY-SA 4.0, and the plug-in fetches `/wiki/` article pages only, as robots.txt allows.
+
+```sh
+ABTAL_ADAPTER_CONTACT=<your email or page> uv run --directory app abtal adapter wikipedia_squash --since 2025-08-01
+```
+
+That fetches from Wikipedia for real: one page per season, five seconds apart. The tests never do; they parse saved pages.
+
 ## Plug-ins (the sports kernel)
 
 Sports and data sources are plug-ins (ADR-001): separate packages under `app/plugins/`, found through Python entry points when a process starts. The kernel in `app/src/abtal/sports/` defines what they must provide and checks them.
@@ -175,7 +205,7 @@ Sports and data sources are plug-ins (ADR-001): separate packages under `app/plu
 - **Start-up checks** (`sports/registry.py`): every mode loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
 - **Contract suite** (`app/tests/contract/plugins/`): runs against every installed plug-in plus an example sport and source kept in the tests. Valid and invalid fixtures, every schema version, best-first ordering, a property test (Hypothesis) that ranking ignores input order, the CSV template's example row, and saved source pages parsed without network.
 
-A new sport plug-in package declares two entry points:
+A new sport plug-in package declares two entry points (a source plug-in uses `abtal.sources` instead of `abtal.sports`):
 
 ```toml
 [project.entry-points."abtal.sports"]
@@ -185,6 +215,8 @@ squash = "abtal_sport_squash:plugin"
 squash = "abtal_sport_squash.fixtures:FIXTURES"
 ```
 
+A source plug-in's `parse` returns results for athletes representing Egypt only (`nation` "EGY"), with external keys starting with its own key; the contract suite checks both, on saved pages.
+
 Installed plug-ins:
 
 | Plug-in | Results | Matches | Ranking rule | Records |
@@ -193,6 +225,10 @@ Installed plug-ins:
 | `sport_swimming` | `time_ms`, `pool_length_m`, `reaction_ms`, cumulative `splits_ms`, `status` (ok, dq, dns, dnf) | None | Best time per swimmer; equal times share a rank | Strictly faster than the current record |
 
 Swimming has 43 disciplines (stroke, distance and course, `100_free_lcm`, relays like `4x100_medley_scm`); long and short course never mix in a ranking.
+
+| Source plug-in | Sport | Pages | Rate limit |
+| --- | --- | --- | --- |
+| `source_wikipedia_squash` (`wikipedia_squash`) | squash | Wikipedia's PSA season pages, 2022–23 on: one per season | One request every 5 s |
 
 To add a plug-in: create `app/plugins/<name>/` with its package, schemas and fixtures, then add its `src/` to `mypy_path`, its package to coverage `source` and import-linter `root_packages` in `app/pyproject.toml`. No core code changes. Every `just` command installs all workspace members (`--all-packages`), so plug-ins are never dependencies of the core.
 

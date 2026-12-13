@@ -1,4 +1,5 @@
-"""The curation module's public interface: import a CSV, match athletes, verify, reject, publish.
+"""The curation module's public interface: import a CSV or an adapter run, match athletes, verify,
+reject, publish.
 
 Permissions are checked here, so HTTP, scripts and tests all meet the same rules: curators import
 and match; editors also verify, reject and publish; nobody verifies their own entry. Every action
@@ -34,18 +35,24 @@ from abtal.modules.curation.domain import (
     NotReadyError,
     PublishOutcome,
     ReviewStatus,
+    RowDraft,
+    SkippedRow,
+    SourceRun,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
+    adapter_subject,
     check_can_match,
     check_can_publish,
     check_can_reject,
     check_can_verify,
     compare_birth_dates,
     draft_rows,
+    draft_source_item,
     external_key,
     match_score,
     read_csv,
+    source_item_problem,
     split_external_id,
 )
 from abtal.platform.auth import Principal, Role
@@ -53,7 +60,7 @@ from abtal.platform.db import Database
 from abtal.platform.events import Actor, new_event
 from abtal.platform.ids import new_id
 from abtal.platform.unit_of_work import UnitOfWork, unit_of_work
-from abtal.sports.contracts import SportPlugin
+from abtal.sports.contracts import SportPlugin, StagedMatchIn
 from abtal.sports.registry import PluginRegistry, UnknownPluginError
 
 BATCH_UPLOADED = "ingestion.batch_uploaded.v1"
@@ -168,34 +175,11 @@ async def _stage_rows(
     matcher = _Matcher(uow)
     staged = invalid = duplicates = 0
     for draft in drafts:
-        match_status, athlete_id, candidates = await matcher.match(draft.athlete)
-        item = StagedResult(
-            id=new_id(),
-            batch_id=batch.id,
-            external_key=external_key(batch.sport_key, draft.source_ref),
-            row_number=draft.row_number,
-            sport_key=batch.sport_key,
-            source_url=draft.source_url,
-            competition_name_en=draft.competition_name_en,
-            competition_name_ar=draft.competition_name_ar,
-            competition_level=draft.competition_level,
-            event_date=draft.event_date,
-            discipline_key=draft.discipline_key,
-            category_key=draft.category_key,
-            round=draft.round,
-            athlete=draft.athlete,
-            rank=draft.rank,
-            payload=draft.payload,
-            schema_version=draft.schema_version,
-            validation_errors=draft.issues,
-            match_status=match_status,
-            athlete_id=athlete_id,
-            review_status=ReviewStatus.PENDING,
-            entered_by=batch.started_by,  # the uploader: they can't verify these rows
-            verified_by=None,
-            rejection_reason=None,
-            result_id=None,
-            candidates=candidates,
+        item = _staged_from(
+            batch,
+            draft,
+            external_key(batch.sport_key, draft.source_ref),
+            await matcher.match(draft.athlete),
         )
         if await repo.stage(uow.session, item):
             staged += 1
@@ -211,6 +195,144 @@ async def _stage_rows(
         duplicate_count=duplicates,
         skipped=tuple(skipped),
     )
+
+
+def _staged_from(
+    batch: Batch,
+    draft: RowDraft,
+    key: str,
+    match: "MatchOutcome",
+    source_document_id: UUID | None = None,
+) -> StagedResult:
+    match_status, athlete_id, candidates = match
+    return StagedResult(
+        id=new_id(),
+        batch_id=batch.id,
+        external_key=key,
+        row_number=draft.row_number,
+        sport_key=batch.sport_key,
+        source_url=draft.source_url,
+        competition_name_en=draft.competition_name_en,
+        competition_name_ar=draft.competition_name_ar,
+        competition_level=draft.competition_level,
+        event_date=draft.event_date,
+        discipline_key=draft.discipline_key,
+        category_key=draft.category_key,
+        round=draft.round,
+        athlete=draft.athlete,
+        rank=draft.rank,
+        payload=draft.payload,
+        schema_version=draft.schema_version,
+        validation_errors=draft.issues,
+        match_status=match_status,
+        athlete_id=athlete_id,
+        review_status=ReviewStatus.PENDING,
+        entered_by=batch.started_by,  # the uploader or the adapter: never its verifier
+        verified_by=None,
+        rejection_reason=None,
+        result_id=None,
+        candidates=candidates,
+        source_document_id=source_document_id,
+    )
+
+
+# ---------------------------------------------------------------- source adapters
+
+
+async def stage_source_run(uow: UnitOfWork, plugins: PluginRegistry, run: SourceRun) -> Batch:
+    """Stage what one adapter run fetched (the adapter runner calls this; ADR-007).
+
+    One batch per run. Each page becomes a source document pointing at its stored copy, and each
+    result read from it is checked and matched like a CSV row, entered by the adapter rather than a
+    person, so any editor may verify it. Safe to repeat: an item staged before (same external key)
+    counts as a duplicate. A run whose every page failed is a failed batch. Records
+    ``ingestion.batch_completed.v1``.
+    """
+    source = plugins.source(run.source_key)
+    sport = plugins.sport(source.sport_key)
+    batch = Batch(
+        id=new_id(),
+        kind=BatchKind.ADAPTER,
+        source_key=source.key,
+        sport_key=sport.key,
+        filename=None,
+        started_by=adapter_subject(source.key),
+        status=BatchStatus.RECEIVED,
+    )
+    actor = Actor.system(batch.started_by)
+    await repo.insert_batch(uow.session, batch, content=None, content_hash=None)
+    await _audit(
+        uow,
+        actor=actor,
+        action="ingestion_batch.created",
+        entity_type="ingestion_batch",
+        entity_id=batch.id,
+        before=None,
+        after={
+            "source_key": source.key,
+            "sport_key": sport.key,
+            "pages": [page.url for page in run.pages],
+            "failures": list(run.failures),
+        },
+    )
+
+    matcher = _Matcher(uow)
+    position = staged = invalid = duplicates = 0
+    skipped: list[SkippedRow] = []
+    for page in run.pages:
+        document_id = await competitions.record_snapshot(
+            uow,
+            competitions.SourceSnapshot(
+                page.url, page.snapshot_key, page.content_hash, page.fetched_at
+            ),
+        )
+        for found in page.items:
+            position += 1
+            problem = source_item_problem(source.key, found)
+            if problem is not None or isinstance(found, StagedMatchIn):
+                skipped.append(SkippedRow(position, (problem,) if problem else ()))
+                continue
+            draft = draft_source_item(position, found, sport)
+            item = _staged_from(
+                batch, draft, found.external_key, await matcher.match(draft.athlete), document_id
+            )
+            if await repo.stage(uow.session, item):
+                staged += 1
+                invalid += bool(draft.issues)
+            else:
+                duplicates += 1
+
+    finished = replace(
+        batch,
+        status=BatchStatus.FAILED if run.failures and not run.pages else BatchStatus.STAGED,
+        row_count=position,
+        staged_count=staged,
+        invalid_count=invalid + len(skipped),
+        duplicate_count=duplicates,
+        skipped=tuple(skipped),
+        error="; ".join(run.failures) or None,
+    )
+    await repo.finish_batch(uow.session, finished)
+    payload = {
+        "batch_id": str(batch.id),
+        "source_key": source.key,
+        "staged": finished.staged_count,
+        "failed": finished.invalid_count,
+    }
+    await uow.record_event(new_event(BATCH_COMPLETED, payload, actor), aggregate_id=batch.id)
+    logger.info(
+        "curation.source_run_staged",
+        batch_id=str(batch.id),
+        source=source.key,
+        status=finished.status.value,
+        pages=len(run.pages),
+        failures=len(run.failures),
+        items=position,
+        staged=staged,
+        invalid=finished.invalid_count,
+        duplicates=duplicates,
+    )
+    return finished
 
 
 type MatchOutcome = tuple[MatchStatus, UUID | None, tuple[Candidate, ...]]
@@ -382,6 +504,7 @@ async def _publish_one(
             payload=staged.payload,
             schema_version=staged.schema_version,
             source_url=source_url,
+            source_document_id=staged.source_document_id,
         ),
         actor,
     )

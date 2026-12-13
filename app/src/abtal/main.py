@@ -3,7 +3,8 @@
 - ``abtal api [--reload]``: public and curation API, web pages.
 - ``abtal worker``: event consumers.
 - ``abtal relay``: the outbox relay, one active at a time.
-- ``abtal adapter <source>``: one run of a source plug-in, for its Kubernetes CronJob.
+- ``abtal adapter <source> [--since DATE] [--until DATE]``: one run of a source plug-in, for its
+  Kubernetes CronJob.
 - ``abtal migrate``: Alembic upgrade to head, then the sport catalog from the plug-ins, as an
   Argo CD PreSync Job.
 
@@ -16,6 +17,7 @@ import argparse
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import structlog
@@ -102,11 +104,18 @@ def _serve(factory: str, settings: Settings, args: argparse.Namespace) -> None:
     )
 
 
-def _run_adapter(settings: Settings, source: str) -> int:
+def _run_adapter(settings: Settings, args: argparse.Namespace) -> int:
     telemetry = create_telemetry(settings, adapter_runner.SERVICE_NAME)
     install_globally(telemetry)
     try:
-        return adapter_runner.run(source, _plugins(), telemetry.tracer_provider)
+        return adapter_runner.run(
+            args.source,
+            _plugins(),
+            settings,
+            since=args.since,
+            until=args.until,
+            tracer_provider=telemetry.tracer_provider,
+        )
     finally:
         telemetry.shutdown()
 
@@ -153,7 +162,15 @@ def _parser() -> argparse.ArgumentParser:
     api.add_argument("--reload", action="store_true", help="restart on code changes (local)")
 
     adapter = commands.add_parser("adapter", help="run one source adapter once")
-    adapter.add_argument("source", help="source plug-in key, e.g. squashinfo")
+    adapter.add_argument("source", help="source plug-in key, e.g. wikipedia_squash")
+    adapter.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        help="first day of results to fetch, e.g. 2025-08-01 (default: a year before --until)",
+    )
+    adapter.add_argument(
+        "--until", type=date.fromisoformat, help="last day of results to fetch (default: today)"
+    )
 
     commands.add_parser("migrate", help="upgrade the database schema to the latest revision")
     return parser
@@ -172,7 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         case "relay":
             _serve("abtal.main:relay_app", settings, args)
         case "adapter":
-            return _run_adapter(settings, args.source)
+            return _run_adapter(settings, args)
         case "migrate":
             return _migrate(settings)
     return 0

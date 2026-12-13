@@ -1,5 +1,5 @@
-"""The curation domain: getting results from a CSV (later also source adapters) to published,
-through a review nobody can skip alone.
+"""The curation domain: getting results from a CSV or a source adapter to published, through a
+review nobody can skip alone.
 
 The result lifecycle has seven states (domain model), four while staged and three once published:
 
@@ -24,8 +24,11 @@ from abtal.sports.contracts import (
     CompetitionLevel,
     JsonObject,
     SportPlugin,
+    StagedMatchIn,
+    StagedResultIn,
     ValidationIssue,
 )
+from abtal.sports.contracts import EventRound as EventRound  # one set of rounds, from the kernel
 from abtal.sports.schemas import payload_from_row, validate_against
 
 
@@ -53,13 +56,6 @@ class MatchStatus(StrEnum):
     SUGGESTED = "suggested"  # likely athletes listed as candidates; a curator confirms
     CONFIRMED = "confirmed"  # an existing athlete, confirmed by a curator or a linked source ID
     NEW = "new"  # a curator created a new athlete for this row
-
-
-class EventRound(StrEnum):
-    HEAT = "heat"
-    SEMI = "semi"
-    FINAL = "final"
-    DRAW = "draw"
 
 
 # ---------------------------------------------------------------- errors
@@ -173,6 +169,7 @@ class StagedResult:
     rejection_reason: str | None
     result_id: UUID | None
     candidates: tuple[Candidate, ...] = ()
+    source_document_id: UUID | None = None  # the stored page an adapter read it from
 
 
 @dataclass(frozen=True)
@@ -413,6 +410,106 @@ def _external_id(raw: str | None, issues: list[ValidationIssue]) -> str | None:
         issues.append(_issue("athlete_external_id", f"{raw!r} is not like uipm:EGY-0042"))
         return None
     return raw
+
+
+# ---------------------------------------------------------------- source adapters
+
+
+@dataclass(frozen=True)
+class FetchedPage:
+    """One page of an adapter run: where it came from, where its copy is kept, what it held."""
+
+    url: str
+    fetched_at: datetime
+    content_hash: str
+    snapshot_key: str  # the document store's key for the copy
+    items: tuple[StagedResultIn | StagedMatchIn, ...]
+
+
+@dataclass(frozen=True)
+class SourceRun:
+    """What one adapter run brings to curation: the pages it fetched and parsed, and the ones it
+    couldn't (\"<url>: <why>\")."""
+
+    source_key: str
+    pages: tuple[FetchedPage, ...]
+    failures: tuple[str, ...] = ()
+
+
+def adapter_subject(source_key: str) -> str:
+    """Who entered an adapter's rows: never a person, so any editor may verify them."""
+    return f"adapter:{source_key}"
+
+
+def source_item_problem(
+    source_key: str, item: StagedResultIn | StagedMatchIn
+) -> ValidationIssue | None:
+    """Why an item from a source can't be staged at all; None when it can."""
+    if isinstance(item, StagedMatchIn):
+        return ValidationIssue("", "matches are not staged yet: they arrive with head-to-heads")
+    if not item.external_key.startswith(f"{source_key}:"):
+        return ValidationIssue("/external_key", f"must start with {source_key + ':'!r}")
+    if item.athlete.nation != "EGY":
+        return ValidationIssue("/athlete/nation", "only athletes representing Egypt are staged")
+    return None
+
+
+def draft_source_item(position: int, item: StagedResultIn, sport: SportPlugin) -> RowDraft:
+    """A source's result, checked like a CSV row: problems are listed for the curator, and
+    don't stop it being staged. ``position`` counts items across the run, from 1."""
+    issues: list[ValidationIssue] = []
+    event, athlete = item.event, item.athlete
+    if not item.source_url.startswith(("https://", "http://")):
+        issues.append(_issue("source_url", f"{item.source_url!r} is not a web address"))
+    disciplines = {d.key for d in sport.disciplines}
+    if event.discipline not in disciplines:
+        issues.append(_issue("discipline", f"{sport.key} has no discipline {event.discipline!r}"))
+    if event.category not in {c.key for c in sport.categories}:
+        issues.append(_issue("category", f"{sport.key} has no category {event.category!r}"))
+    if event.discipline in disciplines:
+        sport_issues = sport.validate(item.payload, item.schema_version, event.discipline)
+    elif item.schema_version in sport.schemas:
+        sport_issues = validate_against(sport.schemas[item.schema_version], item.payload)
+    else:
+        sport_issues = [ValidationIssue("", f"unknown schema version {item.schema_version}")]
+    issues.extend(ValidationIssue("/payload" + i.pointer, i.message) for i in sport_issues)
+    if item.rank is not None and item.rank < 1:
+        issues.append(_issue("rank", f"{item.rank} is not a placing (1 or more)"))
+    fields = AthleteFields(
+        name_en=_clean(athlete.name_en),
+        name_ar=_clean(athlete.name_ar),
+        birth_date=athlete.birth_date,
+        club=_clean(athlete.club),
+        external_id=_external_id(_clean(athlete.external_id), issues),
+    )
+    if not fields.names():
+        issues.append(_issue("athlete_name_en", "the source gave no name for the athlete"))
+    name_en = _clean(event.competition_name_en)
+    if name_en is None:
+        issues.append(_issue("competition_name_en", "is required"))
+    return RowDraft(
+        row_number=position,
+        source_ref=item.external_key,
+        source_url=item.source_url,
+        competition_name_en=name_en,
+        competition_name_ar=_clean(event.competition_name_ar),
+        competition_level=event.competition_level,
+        event_date=event.event_date,
+        discipline_key=event.discipline,
+        category_key=event.category,
+        round=event.round,
+        athlete=fields,
+        rank=item.rank,
+        payload=item.payload,
+        schema_version=item.schema_version,
+        issues=tuple(sorted(issues, key=lambda i: (i.pointer, i.message))),
+    )
+
+
+def _clean(text: str | None) -> str | None:
+    if text is None:
+        return None
+    return " ".join(text.split()) or None
 
 
 # ---------------------------------------------------------------- athlete matching

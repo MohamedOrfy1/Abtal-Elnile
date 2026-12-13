@@ -2,6 +2,7 @@
 
 import io
 import json
+from datetime import date
 from typing import Any
 
 import pytest
@@ -183,15 +184,51 @@ def test_unknown_adapter_source_fails_with_exit_code_2(monkeypatch: pytest.Monke
     assert main.main(["adapter", "squashinfo"]) == adapter_runner.EXIT_UNKNOWN_SOURCE
 
     [line] = [event for event in _events(stream) if event["event"] == "adapter.unknown_source"]
-    assert line == line | {"source": "squashinfo", "known_sources": []}
+    assert line == line | {"source": "squashinfo", "known_sources": ["wikipedia_squash"]}
     assert "trace_id" in line
 
 
-def test_a_known_source_exits_3_until_the_runner_is_built() -> None:
-    configure_logging(Settings(log_format=LogFormat.JSON), stream=io.StringIO())
-    plugins = build_registry(sports=[example_plugins.sport], sources=[example_plugins.source])
+def test_an_adapter_refuses_to_run_without_a_contact(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+    monkeypatch.delenv("ABTAL_ADAPTER_CONTACT", raising=False)
+    stream = _json_logs(monkeypatch)
 
-    assert adapter_runner.run("example_results", plugins) == adapter_runner.EXIT_RUNNER_NOT_BUILT
+    assert main.main(["adapter", "wikipedia_squash"]) == adapter_runner.EXIT_NOT_CONFIGURED
+
+    [line] = [event for event in _events(stream) if event["event"] == "adapter.no_contact"]
+    assert "ABTAL_ADAPTER_CONTACT" in line["hint"]
+
+
+def test_an_adapter_window_must_not_end_before_it_starts() -> None:
+    stream = io.StringIO()
+    configure_logging(Settings(log_format=LogFormat.JSON), stream=stream)
+    plugins = build_registry(sports=[example_plugins.sport], sources=[example_plugins.source])
+    settings = Settings(adapter_contact="https://example.org/contact")
+
+    exit_code = adapter_runner.run(
+        "example_results", plugins, settings, since=date(2026, 2, 1), until=date(2026, 1, 1)
+    )
+
+    assert exit_code == adapter_runner.EXIT_NOT_CONFIGURED
+    assert '"adapter.bad_window"' in stream.getvalue()
+
+
+def test_adapter_dates_are_read_from_the_command_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def run(*_args: Any, **kwargs: Any) -> int:
+        calls.append(kwargs)
+        return adapter_runner.EXIT_OK
+
+    monkeypatch.setattr(main, "install_globally", lambda _telemetry: None)
+    monkeypatch.setattr(adapter_runner, "run", run)
+
+    exit_code = main.main(
+        ["adapter", "wikipedia_squash", "--since", "2025-08-01", "--until", "2026-07-31"]
+    )
+
+    assert exit_code == adapter_runner.EXIT_OK
+    assert (calls[0]["since"], calls[0]["until"]) == (date(2025, 8, 1), date(2026, 7, 31))
 
 
 @pytest.mark.parametrize("factory", [main.api_app, main.worker_app, main.relay_app])
