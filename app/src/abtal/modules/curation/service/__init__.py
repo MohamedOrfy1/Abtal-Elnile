@@ -447,7 +447,9 @@ async def confirm_athlete(
         )
     matched = replace(staged, match_status=MatchStatus.CONFIRMED, athlete_id=athlete.id)
     await _remember_source_identity(uow, matched, actor)
-    return await _save(uow, staged, matched, "staged_result.matched", actor)
+    saved = await _save(uow, staged, matched, "staged_result.matched", actor)
+    await _match_siblings(uow, saved, actor)
+    return saved
 
 
 async def create_athlete_for(
@@ -460,7 +462,9 @@ async def create_athlete_for(
     created = await athletes.register_athlete(uow, new, actor)
     matched = replace(staged, match_status=MatchStatus.NEW, athlete_id=created.id)
     await _remember_source_identity(uow, matched, actor)
-    return await _save(uow, staged, matched, "staged_result.matched", actor)
+    saved = await _save(uow, staged, matched, "staged_result.matched", actor)
+    await _match_siblings(uow, saved, actor)
+    return saved
 
 
 async def verify(uow: UnitOfWork, staged_id: UUID, principal: Principal) -> StagedResult:
@@ -715,6 +719,29 @@ async def _remember_source_identity(uow: UnitOfWork, staged: StagedResult, actor
     if staged.athlete.external_id:
         source, ident = split_external_id(staged.athlete.external_id)
         await athletes.link_external_id(uow, staged.athlete_id, source, ident)
+
+
+async def _match_siblings(uow: UnitOfWork, matched: StagedResult, actor: Actor) -> int:
+    """The same source athlete's other waiting rows belong to the same athlete: the curator's
+    decision is the source ID's, as the next import would apply it. Each is audited as matched
+    by the same curator, so the decision stays theirs and traceable. Rows without a source ID are
+    never matched this way: a name alone is not enough."""
+    if matched.athlete_id is None or not matched.athlete.external_id:
+        return 0
+    siblings = await repo.unmatched_with_external_id(
+        uow.session, matched.athlete.external_id, except_id=matched.id
+    )
+    for sibling in siblings:
+        linked = replace(sibling, match_status=MatchStatus.CONFIRMED, athlete_id=matched.athlete_id)
+        await _save(uow, sibling, linked, "staged_result.matched_by_source_id", actor)
+    if siblings:
+        logger.info(
+            "curation.siblings_matched",
+            external_id=matched.athlete.external_id,
+            athlete_id=str(matched.athlete_id),
+            count=len(siblings),
+        )
+    return len(siblings)
 
 
 async def _save(
