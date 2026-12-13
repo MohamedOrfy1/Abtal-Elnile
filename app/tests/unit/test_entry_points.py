@@ -279,3 +279,22 @@ def test_apps_keep_the_plugin_registry_for_the_modules() -> None:
     app = create_app(database=Database(UNREACHABLE_POSTGRES), plugins=plugins)
     with TestClient(app):
         assert app.state.plugins.sport("example").key == "example"
+
+
+@pytest.mark.parametrize("command", [["api"], ["worker"], ["relay"], ["migrate"], ["adapter", "x"]])
+def test_production_refuses_to_start_on_local_default_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    uvicorn_calls: list[tuple[tuple[Any, ...], dict[str, Any]]],
+    command: list[str],
+) -> None:
+    monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
+    monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://app:s3cret@db:5432/abtal")
+    monkeypatch.delenv("ABTAL_RABBITMQ_URL", raising=False)
+    stream = _json_logs(monkeypatch)
+
+    assert main.main(command) == main.EXIT_UNSAFE_SETTINGS
+
+    assert uvicorn_calls == []
+    [line] = [e for e in _events(stream) if e["event"] == "settings.local_defaults_in_production"]
+    assert line["settings"] == ["rabbitmq_url"]
+    assert "s3cret" not in stream.getvalue()

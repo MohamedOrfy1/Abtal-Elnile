@@ -28,6 +28,11 @@ def _upper(value: object) -> object:
     return value.upper() if isinstance(value, str) else value
 
 
+# Secrets whose defaults are the local stack's throwaway credentials (compose.yaml). Fine on a
+# laptop; in production each must come from its Sealed Secret, so a default there means the
+# Secret is missing or misnamed.
+LOCAL_ONLY_SECRETS = ("database_url", "rabbitmq_url")
+
 LogLevel = Annotated[Literal["DEBUG", "INFO", "WARNING", "ERROR"], BeforeValidator(_upper)]
 
 
@@ -87,6 +92,13 @@ class Settings(BaseSettings):
     adapter_timeout_s: float = Field(default=30.0, gt=0)
     adapter_max_attempts: int = Field(default=4, ge=1)
     adapter_max_page_bytes: int = Field(default=20_000_000, ge=1)
+
+    def unsafe_for_production(self) -> list[str]:
+        """The names (never the values) of secrets still at their local defaults, in production."""
+        if self.environment is not Environment.PRODUCTION:
+            return []
+        fields = type(self).model_fields
+        return [name for name in LOCAL_ONLY_SECRETS if getattr(self, name) == fields[name].default]
 
     @property
     def jwks_url(self) -> str:

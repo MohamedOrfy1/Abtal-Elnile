@@ -179,14 +179,14 @@ If week 2 slips, head-to-head (US-04) and record history (US-07) are cut first; 
 
 ## Decisions and open questions
 
-I don't know&#32;
-
 **Decided**
 
 - Name: Abtal El Nile (أبطال النيل).
 - Frontend: HTMX with server-rendered FastAPI templates (Jinja2). No separate frontend app.
 - Fan accounts: not in v1. No following, feeds or email digests.
 - Data: one source adapter per external source, feeding the curator review queue. Local championships that only exist as federation PDFs or posts go through CSV import.
+- Name variants come from both a curated list and transliteration rules. Curators keep each athlete's approved Arabic and English names and known spellings (`athlete_alias`). Transliteration rules and the Arabic normalizer (ADR-006) generate extra variants at search and match time; a generated variant is never shown as a name, and is stored only when a curator confirms it (an alias of kind `transliteration`).
+- Squash results carry the draw's PSA tier (result schema v2), so the points table weighs a Challenger below a Platinum. The tier factors are provisional, like the rest of the table.
 
 **Data sources per sport**
 
@@ -214,5 +214,5 @@ Before writing an adapter we read the source's robots.txt and terms of use, and 
 **Still open**
 
 - [x] Read each source's terms of use and robots.txt before writing its adapter. Drop any source that forbids automated access. Done for squash and swimming (the table above); weightlifting and pentathlon at build step 15.
-- [ ] Answered: UIPM result pages show points and raw performance per discipline, so the pentathlon schema keeps every discipline.
-- [ ] Where do Arabic–English name variants come from: a curated list, transliteration rules, or both?
+- [x] Does the pentathlon schema keep every discipline? Yes: UIPM result pages show points and raw performance per discipline.
+- [x] Where do Arabic–English name variants come from? Both: a curated list and transliteration rules (see Decided).

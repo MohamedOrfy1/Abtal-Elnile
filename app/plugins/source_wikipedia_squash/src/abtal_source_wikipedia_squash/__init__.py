@@ -3,7 +3,9 @@
 Wikipedia writes up each PSA tour season on one page, such as "2025–26 PSA Squash Tour": a
 calendar table per month, one row per draw, naming the champion, runner-up, semi-finalists and
 quarter-finalists, each with a flag for their nation. Those columns are a squash result's
-``placement_round`` (W, F, SF, QF), so every Egyptian player in them becomes a staged result.
+``placement_round`` (W, F, SF, QF), so every Egyptian player in them becomes a staged result. Each
+draw's tier ("Men: Challenger 15", "Women: World Events – Platinum") becomes the result's ``tier``
+(squash result schema v2), so a Challenger isn't ranked like a Platinum.
 
 Why Wikipedia: SquashInfo, World Aquatics and PSA forbid automated access in their terms (PRD,
 "Sources checked"). Wikipedia's content is CC BY-SA 4.0, and its robots.txt allows article pages,

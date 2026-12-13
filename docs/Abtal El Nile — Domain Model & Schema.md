@@ -55,7 +55,7 @@ All IDs are UUIDv7 (time-ordered, so indexes stay compact). Every table has `cre
 | Table | Key columns | Constraints and notes |
 | --- | --- | --- |
 | `athlete` | `id`, `slug`, `given_name_ar`, `family_name_ar`, `given_name_en`, `family_name_en`, `gender`, `birth_date`, `governorate`, `photo_key`, `status` (active, merged), `merged_into_id` | `slug` unique; `merged_into_id` required when `status = merged` |
-| `athlete_alias` | `athlete_id`, `name`, `lang` (ar, en), `normalized`, `kind` (spelling, transliteration, source) | Unique on (`athlete_id`, `normalized`); trigram index on `normalized` for matching |
+| `athlete_alias` | `athlete_id`, `name`, `lang` (ar, en), `normalized`, `kind` (spelling, transliteration, source) | Unique on (`athlete_id`, `normalized`); trigram index on `normalized` for matching. Every row is curated: `spelling` entered by a curator, `source` seen in a source, `transliteration` a rule-generated variant a curator confirmed. Unconfirmed generated variants live only in the search index |
 | `athlete_external_id` | `athlete_id`, `source_key`, `external_id` | Unique on (`source_key`, `external_id`): a UIPM licence number maps to exactly one athlete |
 | `organization` | `id`, `type` (club, national\_team, federation), `name_ar`, `name_en`, `country` |  |
 | `affiliation` | `athlete_id`, `organization_id`, `organization_type`, `sport_key`, `valid_from`, `valid_to` | Date ranges may not overlap per athlete, sport and organization type (exclusion constraint). `organization_type` is a copy kept honest by a composite foreign key to (`organization.id`, `organization.type`), because the constraint can only use the row's own columns |

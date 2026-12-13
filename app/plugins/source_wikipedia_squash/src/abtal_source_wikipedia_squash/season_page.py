@@ -50,6 +50,18 @@ _TITLE = re.compile(r"^(\d{4})–\d{2}_PSA_")
 _REVISION = re.compile(r'"wgRevisionId":(\d+)')
 _REVISION_LINK = re.compile(r'about="[^"]*/revision/(\d+)"')  # Parsoid's page-level attribute
 _DAY_MONTH = re.compile(r"(\d{1,2})\s+([A-Za-z]{3,})\.?(?:\s+(\d{4}))?")
+_DRAW_LINE = re.compile(r"^(men|women)\s*:\s*(.*)$", re.IGNORECASE)  # "Men: Challenger 15"
+_CHALLENGER = re.compile(r"\bchallenger(?:\s+tour)?\s*(\d{1,2})\b", re.IGNORECASE)
+# Named tiers, most specific first ("World Tour Finals" before anything else it contains).
+_NAMED_TIERS: Final = (
+    ("world tour finals", "world_tour_finals"),
+    ("world championship", "world_championship"),
+    ("platinum", "platinum"),
+    ("gold", "gold"),
+    ("silver", "silver"),
+    ("bronze", "bronze"),
+    ("copper", "copper"),
+)
 
 
 class NotASeasonPageError(ValueError):
@@ -94,6 +106,8 @@ def _draw(
     name, ref, city, country = _tournament(tournament.node)
     if category is None or end is None or name is None:
         return  # an empty or unusual row: nothing a curator could check
+    tier = _tiers(tournament.node).get(category)
+    payload_extra = {"tier": tier} if tier else {}
     event = EventIn(
         competition_name_en=name,
         event_date=end,
@@ -119,8 +133,8 @@ def _draw(
                     external_id=f"enwiki:{player.article}" if player.article else None,
                 ),
                 rank=rank,
-                payload={"placement_round": placement},
-                schema_version=1,
+                payload={"placement_round": placement, **payload_extra},
+                schema_version=2,
             )
 
 
@@ -183,6 +197,33 @@ def _category(tournament: _Cell) -> str | None:
         if (label := _text(b).lower()) in CATEGORIES
     ]
     return labels[tournament.offset] if tournament.offset < len(labels) else None
+
+
+def _tiers(cell: LexborNode) -> dict[str, str]:
+    """Each draw's PSA tier, by category: "Men: World Events – Platinum" is senior_men's platinum.
+
+    A tier this parser doesn't recognise is left out, not guessed: the curator sees no tier, and
+    the ranking weighs the result by its competition level instead.
+    """
+    tiers: dict[str, str] = {}
+    for line in _lines(cell):
+        found = _DRAW_LINE.match(line)
+        if found is None:
+            continue
+        tier = tier_of(found.group(2))
+        if tier is not None:
+            tiers.setdefault(CATEGORIES[found.group(1).lower()], tier)
+    return tiers
+
+
+def tier_of(label: str) -> str | None:
+    """``World Events – Platinum`` → ``platinum``; ``Challenger 15`` → ``challenger_15``."""
+    challenger = _CHALLENGER.search(label)
+    if challenger is not None:
+        prize = int(challenger.group(1))
+        return f"challenger_{prize}" if prize > 0 else None
+    lowered = label.lower()
+    return next((tier for words, tier in _NAMED_TIERS if words in lowered), None)
 
 
 def _tournament(cell: LexborNode) -> tuple[str | None, str, str | None, str | None]:
