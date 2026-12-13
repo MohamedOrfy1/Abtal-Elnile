@@ -71,13 +71,13 @@ Settings come from environment variables (`.env` is loaded by `just`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry |
+| `ABTAL_ENVIRONMENT` | `local` | `local`, `ci` or `production`; tags telemetry. In `production`, every run mode refuses to start (exit 4) while a secret below is still at its local default |
 | `ABTAL_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `ABTAL_LOG_FORMAT` | `auto` | `console`, `json`, or `auto`: console on a terminal, JSON otherwise |
 | `ABTAL_HTTP_HOST`, `ABTAL_HTTP_PORT` | `127.0.0.1`, `8000` | Where `api`, `worker` and `relay` listen; the image sets `0.0.0.0` |
-| `ABTAL_DATABASE_URL` | the local stack's `abtal` database | `postgresql+asyncpg://...`; never logged |
+| `ABTAL_DATABASE_URL` | the local stack's `abtal` database | `postgresql+asyncpg://...`; a secret: never logged, and required in production |
 | `ABTAL_DATABASE_POOL_SIZE` | `5` | Connections per process (plus as many overflow) |
-| `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; never logged |
+| `ABTAL_RABBITMQ_URL` | the local stack's `abtal` vhost | `amqp://...`; a secret: never logged, and required in production |
 | `ABTAL_RELAY_BATCH_SIZE`, `ABTAL_RELAY_POLL_INTERVAL_S` | `100`, `0.5` | Events per relay transaction; pause when the outbox is empty |
 | `ABTAL_CONSUMER_MAX_ATTEMPTS`, `ABTAL_CONSUMER_RETRY_DELAY_S` | `5`, `10` | Attempts before a message goes to the dead-letter queue; wait between attempts |
 | `ABTAL_OIDC_ISSUER`, `ABTAL_OIDC_AUDIENCE` | the local realm, `abtal-api` | Which Keycloak tokens the curation API accepts (ADR-010) |
@@ -189,7 +189,7 @@ One run of `abtal adapter <source>`:
 
 A page that fails doesn't stop the others: the run stages what it got and exits 1. Exit 2 means an unknown source; exit 3, no contact or a window that ends before it starts.
 
-The first source is `wikipedia_squash`: Wikipedia's PSA season pages ("2025–26 PSA Squash Tour"), from 2022–23 on. Each season's calendar names the champion, runner-up, semi-finalists and quarter-finalists of every men's and women's draw; each Egyptian among them becomes a staged squash result (`placement_round` W, F, SF or QF, at the world level, round `draw`). A linked player gets the external ID `enwiki:<article>`, so the next run matches them straight away; each row links to the exact revision it was read from. Wikipedia's content is CC BY-SA 4.0, and the plug-in fetches `/wiki/` article pages only, as robots.txt allows.
+The first source is `wikipedia_squash`: Wikipedia's PSA season pages ("2025–26 PSA Squash Tour"), from 2022–23 on. Each season's calendar names the champion, runner-up, semi-finalists and quarter-finalists of every men's and women's draw; each Egyptian among them becomes a staged squash result (`placement_round` W, F, SF or QF, at the world level, round `draw`), with the draw's PSA `tier` when the page names one ("Challenger 15" → `challenger_15`, "World Events – Platinum" → `platinum`). A linked player gets the external ID `enwiki:<article>`, so the next run matches them straight away; each row links to the exact revision it was read from. Wikipedia's content is CC BY-SA 4.0, and the plug-in fetches `/wiki/` article pages only, as robots.txt allows.
 
 ```sh
 ABTAL_ADAPTER_CONTACT=<your email or page> uv run --directory app abtal adapter wikipedia_squash --since 2025-08-01
@@ -221,7 +221,7 @@ Installed plug-ins:
 
 | Plug-in | Results | Matches | Ranking rule | Records |
 | --- | --- | --- | --- | --- |
-| `sport_squash` | `placement_round` (W … R64), `matches_won` | Best of five games to 11, win by two (PAR-11); retired, walkover, conduct | Points table by placement and competition level; best four results in the season count. **Provisional numbers**, to be replaced with the federation's table | None |
+| `sport_squash` | `placement_round` (W … R64), `matches_won`, and from schema v2 an optional PSA `tier` | Best of five games to 11, win by two (PAR-11); retired, walkover, conduct | Points table by placement, weighed by the PSA tier when a result has one and by competition level otherwise; best four results in the season count. **Provisional numbers**, to be replaced with the federation's table | None |
 | `sport_swimming` | `time_ms`, `pool_length_m`, `reaction_ms`, cumulative `splits_ms`, `status` (ok, dq, dns, dnf) | None | Best time per swimmer; equal times share a rank | Strictly faster than the current record |
 
 Swimming has 43 disciplines (stroke, distance and course, `100_free_lcm`, relays like `4x100_medley_scm`); long and short course never mix in a ranking.

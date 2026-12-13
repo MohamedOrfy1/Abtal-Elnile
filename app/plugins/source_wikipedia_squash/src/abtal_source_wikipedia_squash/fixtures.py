@@ -61,6 +61,17 @@ _DRAWS = {
     ),
 }
 _RANKS = {"W": 1, "F": 2, "SF": 3, "QF": 5}
+# Each draw's tier, as its tournament cell names it ("Men: Challenger 15").
+_TIERS = {
+    ("HCL-SRFI_India_Tour", "senior_men"): "challenger_15",
+    ("HCL-SRFI_India_Tour", "senior_women"): "challenger_15",
+    ("Hong_Kong_Open_(squash)", "senior_men"): "platinum",
+    ("Hong_Kong_Open_(squash)", "senior_women"): "platinum",
+    ("Madeira_International", "senior_women"): "challenger_6",
+    ("Fountain_Tire_ESC_Winter_Open", "senior_women"): "challenger_6",
+    ("Charlotte_Squash_Club_Challenger", "senior_men"): "challenger_3",
+    ("Effat_&_Hafez_Cairo_Int._Squash_Base_2", "senior_men"): "challenger_9",
+}
 
 # (draw, category, placement, name, article): in page order. No article: a red link or plain text.
 _PLACINGS = (
@@ -112,8 +123,8 @@ def _expected(
             name_en=name, nation="EGY", external_id=f"enwiki:{article}" if article else None
         ),
         rank=_RANKS[placement],
-        payload={"placement_round": placement},
-        schema_version=1,
+        payload={"placement_round": placement, "tier": _TIERS[draw, category]},
+        schema_version=2,
     )
 
 

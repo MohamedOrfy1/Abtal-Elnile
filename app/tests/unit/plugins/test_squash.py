@@ -115,6 +115,35 @@ def test_points_table(placement: str, level: CompetitionLevel, points: int) -> N
     assert rules.result_points(placement, level) == points
 
 
+@pytest.mark.parametrize(
+    ("placement", "tier", "points"),
+    [
+        ("W", "world_championship", 1000),
+        ("W", "world_tour_finals", 1000),
+        ("W", "platinum", 800),
+        ("F", "gold", 420),
+        ("SF", "silver", 250),
+        ("QF", "bronze", 140),
+        ("W", "copper", 300),
+        ("W", "challenger_30", 300),
+        ("W", "challenger_20", 300),
+        ("W", "challenger_15", 200),
+        ("W", "challenger_9", 200),
+        ("W", "challenger_6", 100),
+        ("W", "challenger_3", 100),
+    ],
+)
+def test_a_psa_tier_replaces_the_level_factor(placement: str, tier: str, points: int) -> None:
+    assert rules.result_points(placement, CompetitionLevel.WORLD, tier) == points
+
+
+def test_schema_v2_takes_a_tier_and_v1_does_not() -> None:
+    assert plugin.validate({"placement_round": "W", "tier": "gold"}, 2, "singles") == []
+    assert plugin.validate({"placement_round": "W", "tier": "gold"}, 1, "singles") != []
+    assert plugin.current_schema_version == 2
+    assert plugin.csv_mapping().schema_version == 2
+
+
 def _result(
     athlete: int, result: int, placement: str, level: CompetitionLevel, month: int = 1
 ) -> RankingInput:

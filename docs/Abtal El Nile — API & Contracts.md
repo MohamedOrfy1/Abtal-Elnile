@@ -152,6 +152,7 @@ Each sport plug-in ships its schemas as JSON Schema (draft 2020-12) files, serve
 | Sport | Kind | Schema version | Payload fields | `performance()` |
 | --- | --- | --- | --- | --- |
 | Squash | result | 1 | `placement_round` (W, F, SF, QF, R16, R32, R64), `matches_won` | Placement round, best first |
+| Squash | result | 2 (current) | As v1, plus optional `tier`: the draw's PSA tier (`world_championship`, `world_tour_finals`, `platinum`, `gold`, `silver`, `bronze`, `copper`, `challenger_<prize in $1000s>`). The ranking weighs a tiered result by its tier instead of its competition level | Placement round, best first |
 | Squash | match | 1 | `games` (list of `{side_1, side_2}` scores), `duration_min`, `outcome` (completed, retired, walkover, conduct) | Not ranked |
 | Swimming | result | 1 | `time_ms`, `pool_length_m` (25, 50), `reaction_ms`, `splits_ms`, `status` (ok, dq, dns, dnf) | `time_ms`, lower is better |
 | Weightlifting | result | 1 | `bodyweight_kg`, `snatch` and `clean_and_jerk` (3 attempts each: `kg`, `made`), `total_kg` | `total_kg`, higher is better; ties broken by lower bodyweight |

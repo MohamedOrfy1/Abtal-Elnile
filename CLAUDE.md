@@ -2,7 +2,7 @@
 
 A bilingual (Arabic/English) platform for Egyptian athletes across sports: profiles, results, rankings and national records for fans and media. Built as a CV project, so architecture quality, tests and documentation matter as much as features.
 
-Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md`, `domain-model.md`, `api-contracts.md`, `infra-plan.md`. Read the relevant one before changing an area. If code and docs disagree, stop and ask.
+Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, Architecture & ADRs, Domain Model & Schema, API & Contracts, and Infrastructure & Delivery Plan, plus `design-system.md` (exported from the design system artifact). Read the relevant one before changing an area. If code and docs disagree, stop and ask.
 
 ## Scope (v1)
 - Sports: squash, swimming, weightlifting, modern pentathlon.
@@ -13,7 +13,7 @@ Full design docs live in `docs/` (exported from Claude Docs): `prd.md`, `adrs.md
 - Modular monolith with a microkernel core (ADR-001). Sports and sources are plug-ins in `app/plugins/`, discovered via Python entry points, validated at startup.
 - Plug-ins are pure: no DB access, no network (except `SourcePlugin.fetch` through the runner's polite client). The core does all I/O.
 - Results: shared relational columns + `payload` JSONB + `schema_version`, validated by the sport plug-in's JSON Schema (ADR-002).
-- Python 3.13, FastAPI, Pydantic v2, async SQLAlchemy 2.0, Alembic (ADR-003). HTMX + Jinja2 frontend, no JS framework (ADR-004). Every page follows the project's design system (Flag Red accent, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing animates in a loop, Arabic right-to-left and English): read it before writing templates or CSS.
+- Python 3.13, FastAPI, Pydantic v2, async SQLAlchemy 2.0, Alembic (ADR-003). HTMX + Jinja2 frontend, no JS framework (ADR-004). Every page follows the project's design system, `docs/design-system.md` (Flag Red accent, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing animates in a loop, Arabic right-to-left and English): read it, including its "Notes for this codebase", before writing templates or CSS.
 - Transactional outbox → relay → RabbitMQ → idempotent consumers with an `inbox` table, DLQs (ADR-005).
 - Meilisearch for search with our own Arabic name normalizer (ADR-006).
 - Source adapters run as Kubernetes CronJobs (ADR-007).

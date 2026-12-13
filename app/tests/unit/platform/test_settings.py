@@ -19,7 +19,7 @@ def test_defaults_suit_local_development() -> None:
 def test_reads_prefixed_variables_and_the_standard_otlp_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
+    monkeypatch.setenv("ABTAL_ENVIRONMENT", "ci")
     monkeypatch.setenv("ABTAL_LOG_LEVEL", "debug")
     monkeypatch.setenv("ABTAL_LOG_FORMAT", "json")
     monkeypatch.setenv("ABTAL_HTTP_HOST", "0.0.0.0")
@@ -28,7 +28,7 @@ def test_reads_prefixed_variables_and_the_standard_otlp_endpoint(
 
     settings = Settings()
 
-    assert settings.environment is Environment.PRODUCTION
+    assert settings.environment is Environment.CI
     assert settings.log_level == "DEBUG"
     assert settings.log_format is LogFormat.JSON
     assert (settings.http_host, settings.http_port) == ("0.0.0.0", 9000)
@@ -73,3 +73,29 @@ def test_connection_urls_default_to_the_local_stack_and_hide_passwords() -> None
     assert settings.rabbitmq_url.get_secret_value() == "amqp://abtal:abtal@localhost:5672/abtal"
     assert "abtal:abtal" not in repr(settings)
     assert "abtal:abtal" not in settings.model_dump_json()
+
+
+def test_local_default_secrets_are_fine_outside_production() -> None:
+    assert Settings().unsafe_for_production() == []
+    assert Settings(environment=Environment.CI).unsafe_for_production() == []
+
+
+def test_production_names_every_secret_left_at_its_local_default() -> None:
+    settings = Settings(environment=Environment.PRODUCTION)
+
+    assert settings.unsafe_for_production() == ["database_url", "rabbitmq_url"]
+
+
+def test_production_with_its_own_secrets_is_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
+    monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://app:s3cret@db:5432/abtal")
+    monkeypatch.setenv("ABTAL_RABBITMQ_URL", "amqp://app:s3cret@mq:5672/abtal")
+
+    assert Settings().unsafe_for_production() == []
+
+
+def test_one_missing_secret_is_named_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ABTAL_ENVIRONMENT", "production")
+    monkeypatch.setenv("ABTAL_DATABASE_URL", "postgresql+asyncpg://app:s3cret@db:5432/abtal")
+
+    assert Settings().unsafe_for_production() == ["rabbitmq_url"]
