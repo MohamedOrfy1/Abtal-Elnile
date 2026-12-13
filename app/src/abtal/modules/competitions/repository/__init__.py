@@ -6,7 +6,7 @@ Published results are immutable: migration 0003 adds a trigger that refuses any 
 result says, so only its status can move on (to superseded or retracted).
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -301,7 +301,7 @@ async def category_id(session: AsyncSession, sport_key: str, key: str) -> UUID |
 # ---------------------------------------------------------------- competitions and events
 
 
-def _competition(row: RowMapping) -> Competition:
+def _competition(row: Mapping[Any, Any]) -> Competition:
     return Competition(
         id=row["id"],
         sport_key=row["sport_key"],
@@ -380,7 +380,7 @@ async def insert_event(session: AsyncSession, item: Event) -> None:
     )
 
 
-def _event(row: RowMapping) -> Event:
+def _event(row: Mapping[Any, Any]) -> Event:
     return Event(
         row["id"],
         row["competition_id"],
@@ -577,8 +577,10 @@ async def get_result(
     query = select(result).where(result.c.id == result_id)
     rows = await session.execute(query.with_for_update() if for_update else query)
     row = rows.mappings().first()
-    if row is None:
-        return None
+    return _result(row) if row is not None else None
+
+
+def _result(row: RowMapping) -> Result:
     return Result(
         id=row["id"],
         event_id=row["event_id"],
@@ -594,3 +596,77 @@ async def get_result(
         published_at=row["published_at"],
         retraction_reason=row["retraction_reason"],
     )
+
+
+# ---------------------------------------------------------------- public reads
+
+
+async def list_competitions(
+    session: AsyncSession,
+    *,
+    sport_key: str | None,
+    level: str | None,
+    country: str | None,
+    limit: int,
+    after: UUID | None,
+) -> list[Competition]:
+    """Newest first (UUIDv7 order, descending), ``limit`` after the ``after`` cursor."""
+    query = select(competition).order_by(competition.c.id.desc()).limit(limit)
+    if after is not None:
+        query = query.where(competition.c.id < after)
+    if sport_key is not None:
+        query = query.where(competition.c.sport_key == sport_key)
+    if level is not None:
+        query = query.where(competition.c.level == level)
+    if country is not None:
+        query = query.where(competition.c.country == country)
+    rows = await session.execute(query)
+    return [_competition(row) for row in rows.mappings()]
+
+
+async def published_results_of_event(session: AsyncSession, event_id: UUID) -> list[Result]:
+    """Placings first (rank order), then results without a rank (DNF, DQ)."""
+    rows = await session.execute(
+        select(result)
+        .where(result.c.event_id == event_id, result.c.status == ResultStatus.PUBLISHED.value)
+        .order_by(result.c.rank.asc().nulls_last(), result.c.id)
+    )
+    return [_result(row) for row in rows.mappings()]
+
+
+async def published_results_of_athlete(
+    session: AsyncSession, athlete_id: UUID
+) -> list[tuple[Result, Event, Competition]]:
+    """Newest first, each with its event and competition."""
+    rows = await session.execute(
+        select(
+            result,
+            *(c.label(f"e__{c.name}") for c in event.c),
+            *(c.label(f"c__{c.name}") for c in competition.c),
+        )
+        .join(event, event.c.id == result.c.event_id)
+        .join(competition, competition.c.id == event.c.competition_id)
+        .where(result.c.athlete_id == athlete_id, result.c.status == ResultStatus.PUBLISHED.value)
+        .order_by(event.c.event_date.desc(), result.c.id.desc())
+    )
+    found = []
+    for row in rows.mappings():
+        event_row = {c.name: row[f"e__{c.name}"] for c in event.c}
+        competition_row = {c.name: row[f"c__{c.name}"] for c in competition.c}
+        found.append((_result(row), _event(event_row), _competition(competition_row)))
+    return found
+
+
+async def superseded_by(session: AsyncSession, result_id: UUID) -> UUID | None:
+    """The correction that replaced this result, if any."""
+    found: UUID | None = await session.scalar(
+        select(result.c.id).where(result.c.supersedes_id == result_id)
+    )
+    return found
+
+
+async def source_url_of(session: AsyncSession, document_id: UUID) -> str | None:
+    found: str | None = await session.scalar(
+        select(source_document.c.url).where(source_document.c.id == document_id)
+    )
+    return found

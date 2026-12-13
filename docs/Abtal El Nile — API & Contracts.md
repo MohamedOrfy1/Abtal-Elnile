@@ -24,7 +24,7 @@ Abtal El Nile exposes two HTTP APIs and one event contract: a read-only public A
 
 ## Public API
 
-Read-only, published data only. Every endpoint is also behind an HTML page of the same shape, rendered by the same service call.
+Read-only, published data only. Every endpoint is also behind an HTML page of the same shape, rendered by the same service call. Built in step 13a: everything below except athlete search (13b), head-to-head and event matches (once matches are stored). A superseded or retracted result leaves events, careers and rankings, but `GET /v1/results/{id}` still answers for it with its status and correction chain.
 
 | Method and path | Returns | Edge cache |
 | --- | --- | --- |

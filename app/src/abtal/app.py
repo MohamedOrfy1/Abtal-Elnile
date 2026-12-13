@@ -15,6 +15,7 @@ import httpx2
 from fastapi import FastAPI
 
 from abtal.modules.curation import api as curation_api
+from abtal.modules.public_api import api as public_api
 from abtal.platform.auth import TokenVerifier
 from abtal.platform.db import Database
 from abtal.platform.http import HealthChecks, create_http_app
@@ -75,6 +76,7 @@ def create_app(
         health_checks=checks,
         lifespan=lifespan,
     )
+    app.include_router(public_api.router)
     app.include_router(curation_api.router)
     install_console(app)
     return app

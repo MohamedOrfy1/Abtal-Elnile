@@ -152,6 +152,29 @@ Business modules live in `app/src/abtal/modules/`. Each has four layers, `api` �
 
 Changes other modules care about record their event in the same transaction: `athlete.updated.v1`, `competition.updated.v1`, `result.published.v1`, `result.corrected.v1`, `result.retracted.v1`, `ingestion.batch_uploaded.v1`, `ingestion.batch_completed.v1`. Each event type has a JSON Schema in `contracts/events/`, and producer tests check every emitted event against it.
 
+### Public API (`/v1`, build step 13a)
+
+Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `curl -H 'Accept-Language: ar' http://localhost:8000/v1/sports`.
+
+| Endpoint | Returns | `max-age` |
+| --- | --- | --- |
+| `GET /sports`, `GET /sports/{sport}/schemas/{version}?kind=result\|match` | Sports with disciplines and categories; a payload's JSON Schema | 1 h, 1 day |
+| `GET /athletes/{slug}` | Profile: names, current clubs, sports, latest results, rankings, records held | 5 min |
+| `GET /athletes/{slug}/results` | Career results, newest first; `sport`, `level`, `limit`, `cursor` | 5 min |
+| `GET /competitions`, `GET /competitions/{id}` | Competitions (`sport`, `level`, `country`, cursor), one with its events | 5 min |
+| `GET /events/{id}/results` | An event's placings | 5 min |
+| `GET /results/{id}` | One result, its source, and its correction chain (`supersedes`, `superseded_by`) | 1 h |
+| `GET /rankings/{sport}/{discipline}/{category}` | A national ranking; `season` defaults to the current one | 10 min |
+| `GET /records/{sport}` | Current national records; `include_history=true` adds previous holders | 10 min |
+
+- **Published data only.** Superseded and retracted results leave events, careers and rankings, but `/results/{id}` still answers for them, so an old link explains itself.
+- **Privacy:** no date of birth anywhere; `birth_year` for adults only, nothing for anyone under 18.
+- **Languages:** every name has `_ar` and `_en`; `display_name` follows `?lang=` or `Accept-Language` (English by default).
+- **Caching:** every answer has a weak `ETag` (`If-None-Match` gets `304`) and `Cache-Control: public, max-age, stale-while-revalidate`, from the contracts' table, for Cloudflare.
+- **Merged athletes** redirect (`301`) to the athlete they were merged into.
+
+Not built yet: athlete search (`GET /v1/athletes?q=`, step 13b with Meilisearch), head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
+
 ### Curation API (`/curation/v1`)
 
 Every call needs a Keycloak access token (`Authorization: Bearer …`); the services check the role. Errors are problem details with their own `type`, such as `…/problems/self-verification` (403) or `…/problems/not-ready` (409).
