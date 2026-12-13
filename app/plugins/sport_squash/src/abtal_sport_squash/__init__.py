@@ -3,8 +3,9 @@
 - A result is where a player finished in a draw (``placement_round``); its performance is that
   placement, best first (1 = won the draw).
 - A match is best of five games to 11, win by two; head-to-head history is built from matches.
-- The national ranking is a points table: each result scores by placement and competition level,
-  and an athlete's best four results in the season count. The table is provisional (see rules.py).
+- The national ranking is a points table: each result scores by placement, weighed by the draw's
+  PSA tier when the result has one (schema v2) and by its competition level otherwise; an athlete's
+  best four results in the season count. The table is provisional (see rules.py).
 - Squash keeps no national records.
 """
 
@@ -74,8 +75,10 @@ class SquashPlugin:
         CategorySpec("senior_women", "سيدات", "Women", Gender.WOMEN, "senior"),
         *_juniors(),
     )
-    schemas: Mapping[int, JsonObject] = MappingProxyType({1: _schema("result.v1.json")})
-    current_schema_version = 1
+    schemas: Mapping[int, JsonObject] = MappingProxyType(
+        {1: _schema("result.v1.json"), 2: _schema("result.v2.json")}
+    )
+    current_schema_version = 2
     match_schemas: Mapping[int, JsonObject] | None = MappingProxyType({1: _schema("match.v1.json")})
 
     def validate(
@@ -108,7 +111,9 @@ class SquashPlugin:
         """Sum of each athlete's best four results by the points table; ties share a rank."""
         scored: dict[UUID, list[tuple[int, RankingInput]]] = defaultdict(list)
         for entry in entries:
-            points = rules.result_points(entry.payload["placement_round"], entry.competition_level)
+            points = rules.result_points(
+                entry.payload["placement_round"], entry.competition_level, entry.payload.get("tier")
+            )
             scored[entry.athlete_id].append((points, entry))
         totals = []
         for athlete_id, results in scored.items():
@@ -131,7 +136,7 @@ class SquashPlugin:
 
     def csv_mapping(self) -> CsvMapping:
         return CsvMapping(
-            schema_version=1,
+            schema_version=2,
             columns=(
                 CsvColumn(
                     "placement_round",
@@ -146,6 +151,14 @@ class SquashPlugin:
                     required=False,
                     example="3",
                     description="Matches won in the draw",
+                ),
+                CsvColumn(
+                    "tier",
+                    CsvType.STR,
+                    required=False,
+                    example="gold",
+                    description="PSA events only: world_championship, world_tour_finals, platinum, "
+                    "gold, silver, bronze, copper or challenger_<prize in $1000s>",
                 ),
             ),
             example_discipline="singles",
