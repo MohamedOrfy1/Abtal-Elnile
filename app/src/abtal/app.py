@@ -1,23 +1,29 @@
 """The API process: public API (``/v1``), curation API (``/curation/v1``) and the HTMX pages.
 
-Module routers are mounted here as the modules get HTTP routes (curation from build step 8).
+Module routers are mounted here as the modules get HTTP routes (curation from build step 8), and
+the curator console's pages under ``/console`` (build step 12).
 Readiness checks only Postgres: public reads come from Postgres read models and keep working while
-RabbitMQ or the workers are down (architecture: "Write path"). Keycloak is not a readiness check
-either: its keys are cached, and public pages need no sign-in.
+RabbitMQ or the workers are down (architecture: "Write path"). Keycloak and Redis are not
+readiness checks either: keys are cached, public pages need no sign-in, and only the console's
+sessions live in Redis.
 """
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx2
 from fastapi import FastAPI
 
 from abtal.modules.curation import api as curation_api
 from abtal.platform.auth import TokenVerifier
 from abtal.platform.db import Database
 from abtal.platform.http import HealthChecks, create_http_app
+from abtal.platform.oidc import OidcClient
+from abtal.platform.sessions import RedisSessionStore, SessionStore
 from abtal.platform.settings import Settings
 from abtal.platform.telemetry import Telemetry, create_telemetry
 from abtal.sports.registry import PluginRegistry, load_registry
+from abtal.web import install_console
 
 SERVICE_NAME = "abtal-api"
 
@@ -29,6 +35,8 @@ def create_app(
     database: Database | None = None,
     plugins: PluginRegistry | None = None,
     token_verifier: TokenVerifier | None = None,
+    session_store: SessionStore | None = None,
+    oidc: OidcClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     db = database or Database.from_settings(settings)
@@ -36,6 +44,7 @@ def create_app(
     verifier = token_verifier or TokenVerifier.from_jwks(
         issuer=settings.oidc_issuer, audience=settings.oidc_audience, jwks_url=settings.jwks_url
     )
+    sessions = session_store or RedisSessionStore.from_url(settings.redis_url.get_secret_value())
     checks = HealthChecks()
     checks.add("postgres", db.ping)
 
@@ -45,10 +54,20 @@ def create_app(
         app.state.database = db
         app.state.plugins = registry
         app.state.token_verifier = verifier
-        try:
-            yield
-        finally:
-            await db.dispose()
+        app.state.session_store = sessions
+        async with httpx2.AsyncClient() as http:
+            app.state.oidc = oidc or OidcClient(
+                issuer=settings.oidc_issuer,
+                client_id=settings.oidc_client_id,
+                client_secret=settings.oidc_client_secret.get_secret_value(),
+                redirect_uri=f"{settings.public_url.rstrip('/')}/console/auth/callback",
+                http=http,
+            )
+            try:
+                yield
+            finally:
+                await sessions.close()
+                await db.dispose()
 
     app = create_http_app(
         title="Abtal El Nile API",
@@ -57,4 +76,5 @@ def create_app(
         lifespan=lifespan,
     )
     app.include_router(curation_api.router)
+    install_console(app)
     return app

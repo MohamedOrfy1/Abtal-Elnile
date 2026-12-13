@@ -1,0 +1,271 @@
+"""The console's words in Arabic (the default, right to left) and English.
+
+Every message has both languages; a unit test checks that, and that every key a template uses
+exists. Sport, discipline and category names come from the plug-ins' specs, which carry both.
+Numbers stay in Western digits, as Egyptian sports media write them (design system).
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Final, Literal
+
+type Lang = Literal["ar", "en"]
+LANGS: Final[tuple[Lang, ...]] = ("ar", "en")
+DEFAULT_LANG: Final[Lang] = "ar"
+
+MONTHS: Final[Mapping[Lang, tuple[str, ...]]] = {
+    "ar": (
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+    ),
+    "en": (
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ),
+}  # fmt: skip
+
+SPORTS: Final[Mapping[str, tuple[str, str]]] = {
+    "squash": ("إسكواش", "Squash"),
+    "swimming": ("سباحة", "Swimming"),
+    "weightlifting": ("رفع الأثقال", "Weightlifting"),
+    "pentathlon": ("الخماسي الحديث", "Modern pentathlon"),
+}
+
+# Each message in Arabic, then in English.
+MESSAGES: Final[Mapping[str, tuple[str, str]]] = {
+    # layout
+    "brand": ("أبطال النيل", "Abtal El Nile"),
+    "console": ("لوحة المحتوى", "Curator console"),
+    "nav.queue": ("قائمة المراجعة", "Review queue"),
+    "nav.upload": ("رفع ملف CSV", "Upload a CSV"),
+    "nav.sign_out": ("تسجيل الخروج", "Sign out"),
+    "nav.other_lang": ("English", "العربية"),
+    "role.curator": ("أمين محتوى", "Curator"),
+    "role.editor": ("محرر", "Editor"),
+    "skip": ("انتقل إلى المحتوى", "Skip to content"),
+    # sign-in
+    "auth.sign_in": ("تسجيل الدخول", "Sign in"),
+    "auth.signed_out": ("تم تسجيل خروجك.", "You are signed out."),
+    "auth.failed": ("تعذّر تسجيل الدخول. حاول مرة أخرى.", "Sign-in didn't work. Try again."),
+    "auth.no_role": (
+        "حسابك لا يملك دور أمين المحتوى أو المحرر. اطلب الدور من مسؤول المنصة.",
+        "Your account has neither the curator nor the editor role. Ask an administrator for one.",
+    ),
+    "auth.expired": (
+        "انتهت صلاحية الصفحة. أعد تحميلها وحاول مرة أخرى.",
+        "This page has expired. Reload it and try again.",
+    ),
+    # statuses
+    "review.pending": ("بانتظار المراجعة", "Pending"),
+    "review.verified": ("تم التحقق", "Verified"),
+    "review.rejected": ("مرفوضة", "Rejected"),
+    "review.published": ("منشورة", "Published"),
+    "match.unmatched": ("بلا لاعب", "No athlete"),
+    "match.suggested": ("مطابقة مقترحة", "Suggested"),
+    "match.confirmed": ("لاعب مؤكد", "Confirmed"),
+    "match.new": ("لاعب جديد", "New athlete"),
+    "batch.received": ("قيد التجهيز", "Processing"),
+    "batch.staged": ("جاهزة للمراجعة", "Ready to review"),
+    "batch.failed": ("فشلت", "Failed"),
+    "level.local": ("محلية", "Local"),
+    "level.national": ("وطنية", "National"),
+    "level.continental": ("قارية", "Continental"),
+    "level.world": ("دولية", "World"),
+    "round.heat": ("التصفيات", "Heats"),
+    "round.semi": ("نصف النهائي", "Semi-final"),
+    "round.final": ("النهائي", "Final"),
+    "round.draw": ("القرعة كاملة", "Whole draw"),
+    "gender.m": ("ذكر", "Male"),
+    "gender.f": ("أنثى", "Female"),
+    # the queue
+    "queue.title": ("قائمة المراجعة", "Review queue"),
+    "queue.filter.status": ("الحالة", "Status"),
+    "queue.filter.match": ("المطابقة", "Athlete"),
+    "queue.filter.sport": ("الرياضة", "Sport"),
+    "queue.filter.all": ("الكل", "All"),
+    "queue.filter.apply": ("تصفية", "Filter"),
+    "queue.batch_only": ("نتائج دفعة واحدة فقط.", "Showing one batch only."),
+    "queue.all_batches": ("عرض كل الدفعات", "Show every batch"),
+    "queue.col.event": ("البطولة", "Competition"),
+    "queue.col.date": ("التاريخ", "Date"),
+    "queue.col.athlete": ("اللاعب", "Athlete"),
+    "queue.col.rank": ("المركز", "Rank"),
+    "queue.col.status": ("الحالة", "Status"),
+    "queue.col.select": ("اختيار", "Select"),
+    "queue.problems": ("{count} مشكلة", "{count} problems"),
+    "queue.empty": ("لا توجد نتائج هنا.", "Nothing here."),
+    "queue.next": ("الصفحة التالية", "Next page"),
+    "queue.first": ("الصفحة الأولى", "First page"),
+    "queue.publish": ("نشر المحدد", "Publish selected"),
+    "queue.publish_hint": (
+        "يمكن نشر النتائج التي تم التحقق منها فقط، وللمحررين فقط.",
+        "Only verified results can be published, and only by editors.",
+    ),
+    "queue.published": (
+        "نُشرت {published}، ولم تُنشر {failed}.",
+        "{published} published, {failed} not.",
+    ),
+    "queue.unnamed": ("بلا اسم", "No name"),
+    # one staged result
+    "staged.title": ("مراجعة نتيجة", "Review a result"),
+    "staged.back": ("العودة إلى القائمة", "Back to the queue"),
+    "staged.as_staged": ("النتيجة كما وردت", "The result as staged"),
+    "staged.competition": ("البطولة", "Competition"),
+    "staged.level": ("المستوى", "Level"),
+    "staged.round": ("الدور", "Round"),
+    "staged.date": ("التاريخ", "Date"),
+    "staged.discipline": ("المنافسة", "Discipline"),
+    "staged.category": ("الفئة", "Category"),
+    "staged.rank": ("المركز", "Rank"),
+    "staged.payload": ("تفاصيل الرياضة", "Sport details"),
+    "staged.source": ("المصدر", "Source"),
+    "staged.open_source": ("افتح صفحة المصدر", "Open the source"),
+    "staged.no_source": ("لا يوجد رابط للمصدر.", "No source link."),
+    "staged.athlete_as_written": ("اللاعب كما ورد", "The athlete as written"),
+    "staged.name_ar": ("الاسم بالعربية", "Arabic name"),
+    "staged.name_en": ("الاسم بالإنجليزية", "English name"),
+    "staged.birth_date": ("تاريخ الميلاد", "Birth date"),
+    "staged.club": ("النادي", "Club"),
+    "staged.external_id": ("المعرّف في المصدر", "Source ID"),
+    "staged.entered_by": ("أدخلها", "Entered by"),
+    "staged.verified_by": ("تحقق منها", "Verified by"),
+    "staged.rejected_because": ("سبب الرفض", "Rejected because"),
+    "staged.problems": ("مشكلات يجب إصلاحها قبل النشر", "Problems to fix before publishing"),
+    "staged.published_as": ("نُشرت بالمعرّف {id}.", "Published as {id}."),
+    # matching
+    "match.title": ("من هو اللاعب؟", "Who is the athlete?"),
+    "match.current": ("اللاعب المرتبط", "Linked athlete"),
+    "match.candidates": ("لاعبون محتملون", "Possible athletes"),
+    "match.score": ("التطابق {score}٪", "{score}% match"),
+    "match.confirm": ("هذا هو اللاعب", "This is the athlete"),
+    "match.none": ("لا يوجد لاعب مشابه.", "No similar athlete."),
+    "match.new_title": ("أو أنشئ لاعبًا جديدًا", "Or create a new athlete"),
+    "match.given_ar": ("الاسم الأول بالعربية", "Given name in Arabic"),
+    "match.family_ar": ("اسم العائلة بالعربية", "Family name in Arabic"),
+    "match.given_en": ("الاسم الأول بالإنجليزية", "Given name in English"),
+    "match.family_en": ("اسم العائلة بالإنجليزية", "Family name in English"),
+    "match.gender": ("النوع", "Gender"),
+    "match.birth_date": ("تاريخ الميلاد (اختياري)", "Birth date (optional)"),
+    "match.create": ("إنشاء اللاعب", "Create the athlete"),
+    "match.names_hint": (
+        "اكتب الاسمين بلغة واحدة على الأقل.",
+        "Give both names in at least one language.",
+    ),
+    # review actions
+    "review.title": ("القرار", "Decision"),
+    "review.verify": ("تأكيد صحة النتيجة", "Verify"),
+    "review.verify_hint": (
+        "يتحقق محرر غير الذي أدخل النتيجة.",
+        "An editor other than whoever entered it verifies.",
+    ),
+    "review.reject": ("رفض", "Reject"),
+    "review.reason": ("سبب الرفض", "Reason"),
+    "review.publish": ("نشر", "Publish"),
+    "review.editors_only": (
+        "التحقق والرفض والنشر للمحررين فقط.",
+        "Verifying, rejecting and publishing are for editors.",
+    ),
+    "done.matched": ("تم ربط اللاعب.", "Athlete linked."),
+    "done.verified": ("تم التحقق من النتيجة.", "Result verified."),
+    "done.rejected": ("تم رفض النتيجة.", "Result rejected."),
+    "done.published": ("تم نشر النتيجة.", "Result published."),
+    # upload and batches
+    "upload.title": ("رفع نتائج من ملف CSV", "Upload results from a CSV"),
+    "upload.sport": ("الرياضة", "Sport"),
+    "upload.file": ("الملف", "File"),
+    "upload.submit": ("رفع", "Upload"),
+    "upload.hint": (
+        "ملف UTF-8 بصف عناوين. كل صف يُراجع قبل أن يُنشر.",
+        "A UTF-8 file with a header row. Every row is reviewed before anything is published.",
+    ),
+    "upload.templates": ("القوالب", "Templates"),
+    "upload.template": ("قالب {sport}", "{sport} template"),
+    "batch.title": ("دفعة", "Batch"),
+    "batch.file": ("الملف", "File"),
+    "batch.rows": ("الصفوف", "Rows"),
+    "batch.staged_count": ("جاهزة للمراجعة", "Staged"),
+    "batch.invalid": ("بها مشكلات", "With problems"),
+    "batch.duplicates": ("مكررة من قبل", "Already staged"),
+    "batch.processing": (
+        "يجري تجهيز الصفوف. ستتحدث هذه الصفحة عند الانتهاء.",
+        "The rows are being staged. This page updates when it's done.",
+    ),
+    "batch.skipped": ("صفوف لم تُجهَّز", "Rows not staged"),
+    "batch.row": ("الصف", "Row"),
+    "batch.review": ("مراجعة هذه الدفعة", "Review this batch"),
+    # errors
+    "error.title": ("لم يتم ذلك", "That didn't work"),
+    "error.role-required": ("دورك لا يسمح بذلك.", "Your role does not allow this."),
+    "error.self-verification": (
+        "لا يمكنك التحقق من نتيجة أدخلتها بنفسك.",
+        "You can't verify a result you entered.",
+    ),
+    "error.not-found": ("غير موجود.", "Not found."),
+    "error.invalid-input": (
+        "لا يمكن استخدام المدخلات كما هي.",
+        "The input can't be used as it is.",
+    ),
+    "error.invalid-athlete": ("بيانات اللاعب غير صالحة.", "The athlete's details are not valid."),
+    "error.invalid-transition": (
+        "غير ممكن في الحالة الحالية.",
+        "Not possible in the current state.",
+    ),
+    "error.not-ready": ("النتيجة ليست جاهزة لذلك بعد.", "The result isn't ready for that yet."),
+    "error.athlete-merged": (
+        "هذا اللاعب دُمج في لاعب آخر.",
+        "That athlete was merged into another.",
+    ),
+    "error.external-id-taken": (
+        "معرّف المصدر مرتبط بلاعب آخر.",
+        "The source ID belongs to another athlete.",
+    ),
+    "error.invalid-result": (
+        "النتيجة تخالف قواعد رياضتها.",
+        "The result breaks its sport's rules.",
+    ),
+    "error.invalid-competition": (
+        "بيانات البطولة غير صالحة.",
+        "The competition details are not valid.",
+    ),
+    "error.unknown-in-catalog": ("غير موجود في قائمة الرياضة.", "Not in the sport's catalog."),
+    "error.unknown-sport": ("هذه الرياضة غير مثبتة.", "That sport isn't installed."),
+    "error.file-too-large": ("الملف أكبر من المسموح.", "The file is too large."),
+    "error.detail": ("التفاصيل (بالإنجليزية)", "Details"),
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Translator:
+    lang: Lang
+
+    @property
+    def dir(self) -> str:
+        return "rtl" if self.lang == "ar" else "ltr"
+
+    @property
+    def other(self) -> Lang:
+        return "en" if self.lang == "ar" else "ar"
+
+    def __call__(self, key: str, **values: object) -> str:
+        ar, en = MESSAGES[key]
+        text = ar if self.lang == "ar" else en
+        return text.format(**values) if values else text
+
+    def pick(self, ar: str | None, en: str | None) -> str:
+        """The name in this language, else in the other; '' when neither is known."""
+        first, second = (ar, en) if self.lang == "ar" else (en, ar)
+        return first or second or ""
+
+    def sport(self, key: str) -> str:
+        names = SPORTS.get(key)
+        return self.pick(*names) if names else key
+
+    def date(self, value: date | None) -> str:
+        if value is None:
+            return ""
+        return f"{value.day} {MONTHS[self.lang][value.month - 1]} {value.year}"
+
+
+def parse_lang(value: str | None) -> Lang:
+    return "en" if value == "en" else DEFAULT_LANG

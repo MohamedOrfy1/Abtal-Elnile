@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% set active = "queue" %}
+{% block title %}{{ t("queue.title") }}{% endblock %}
+{% block main %}
+<h1>{{ t("queue.title") }}</h1>
+<form class="filters" method="get" action="/console/queue"
+      hx-get="/console/queue" hx-target="#queue" hx-swap="outerHTML" hx-trigger="change" hx-push-url="true">
+  {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+  <label>{{ t("queue.filter.status") }}
+    <select name="review_status">
+      <option value="">{{ t("queue.filter.all") }}</option>
+      {% for status in review_statuses %}
+      <option value="{{ status.value }}"{% if filters.review_status == status %} selected{% endif %}>{{ t("review." ~ status.value) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>{{ t("queue.filter.match") }}
+    <select name="match_status">
+      <option value="">{{ t("queue.filter.all") }}</option>
+      {% for status in match_statuses %}
+      <option value="{{ status.value }}"{% if filters.match_status == status %} selected{% endif %}>{{ t("match." ~ status.value) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>{{ t("queue.filter.sport") }}
+    <select name="sport">
+      <option value="">{{ t("queue.filter.all") }}</option>
+      {% for sport in sports %}
+      <option value="{{ sport }}"{% if filters.sport_key == sport %} selected{% endif %}>{{ t.sport(sport) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <noscript><button class="button secondary" type="submit">{{ t("queue.filter.apply") }}</button></noscript>
+</form>
+{% if filters.batch_id %}
+<p class="meta">{{ t("queue.batch_only") }} <a href="/console/queue">{{ t("queue.all_batches") }}</a></p>
+{% endif %}
+{% include "_queue.html" %}
+{% endblock %}

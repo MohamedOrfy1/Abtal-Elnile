@@ -1,4 +1,4 @@
-"""Real Postgres and RabbitMQ in containers (Testcontainers), never mocks for the database.
+"""Real Postgres, RabbitMQ and Redis in containers (Testcontainers), never mocks for the database.
 
 The images are read from compose.yaml, so tests and the local stack always run the same versions.
 Containers start once per session; each test gets a clean database and its own queues.
@@ -13,6 +13,7 @@ from faststream.rabbit import RabbitBroker
 from sqlalchemy import text
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.rabbitmq import RabbitMqContainer
+from testcontainers.community.redis import RedisContainer
 
 from abtal import migrations
 from abtal.platform.db import Database
@@ -59,6 +60,14 @@ def rabbitmq_url() -> Iterator[str]:
         host = container.get_container_host_ip()
         port = container.get_exposed_port(container.port)
         yield f"amqp://abtal:abtal@{host}:{port}/"
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    with RedisContainer(compose_image("redis")) as container:
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(container.port)
+        yield f"redis://{host}:{port}/0"
 
 
 @pytest.fixture

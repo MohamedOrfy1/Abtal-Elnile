@@ -176,11 +176,12 @@ root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming", "abtal_s
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Top level: main -> app | workers | adapter_runner | migrations -> modules -> sports -> platform"
+name = "Top level: main -> app | workers | adapter_runner | migrations -> web -> modules -> sports -> platform"
 type = "layers"
 layers = [
     "abtal.main",
     "abtal.app | abtal.workers | abtal.adapter_runner | abtal.migrations",
+    "abtal.web",
     "abtal.modules",
     "abtal.sports",
     "abtal.platform",
@@ -221,6 +222,22 @@ source_modules = [
     "abtal.modules.public_api.domain",
 ]
 forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "alembic"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+# The console is another way in, like a module's api: it calls services only, so every rule
+# (roles, four eyes, audit, outbox) applies to it exactly as to the HTTP API.
+name = "Web pages call module services only"
+type = "forbidden"
+source_modules = ["abtal.web"]
+forbidden_modules = [
+    "abtal.modules.athletes.api", "abtal.modules.athletes.domain", "abtal.modules.athletes.repository",
+    "abtal.modules.competitions.api", "abtal.modules.competitions.domain", "abtal.modules.competitions.repository",
+    "abtal.modules.curation.api", "abtal.modules.curation.domain", "abtal.modules.curation.repository",
+    "abtal.modules.rankings.api", "abtal.modules.rankings.domain", "abtal.modules.rankings.repository",
+    "abtal.modules.search.api", "abtal.modules.search.domain", "abtal.modules.search.repository",
+    "abtal.modules.public_api.api", "abtal.modules.public_api.domain", "abtal.modules.public_api.repository",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

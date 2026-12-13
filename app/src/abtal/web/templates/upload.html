@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set active = "upload" %}
+{% block title %}{{ t("upload.title") }}{% endblock %}
+{% block main %}
+<h1>{{ t("upload.title") }}</h1>
+<div class="columns">
+  <div class="panel">
+    {% include "_failure.html" %}
+    <form class="stack" method="post" action="/console/batches" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>{{ t("upload.sport") }}
+        <select name="sport" required>
+          {% for sport in sports %}
+          <option value="{{ sport }}">{{ t.sport(sport) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>{{ t("upload.file") }}
+        <input type="file" name="file" accept=".csv,text/csv" required>
+      </label>
+      <p class="meta">{{ t("upload.hint") }}</p>
+      <div><button class="button" type="submit">{{ t("upload.submit") }}</button></div>
+    </form>
+  </div>
+  <div class="panel sunk">
+    <h2>{{ t("upload.templates") }}</h2>
+    <ul class="plain">
+      {% for sport in sports %}
+      <li><a href="/console/templates/{{ sport }}.csv" download>{{ t("upload.template", sport=t.sport(sport)) }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}
