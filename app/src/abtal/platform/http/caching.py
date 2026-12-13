@@ -42,3 +42,18 @@ def _tags(header: str | None) -> set[str]:
     # Weak comparison (RFC 9110): W/"x" and "x" name the same representation.
     tags = {tag.strip() for tag in header.split(",")}
     return tags | {f"W/{tag}" for tag in tags if not tag.startswith("W/")}
+
+
+def cached_html(request: Request, html: bytes, *, max_age_s: int) -> Response:
+    """A public page: the same ETag and lifetimes as JSON answers. The language is in the URL,
+    so no ``Vary`` on cookies: one cached copy serves everyone."""
+    etag = f'W/"{hashlib.sha256(html).hexdigest()[:32]}"'
+    headers = {
+        "ETag": etag,
+        "Cache-Control": f"public, max-age={max_age_s}, stale-while-revalidate={max_age_s}",
+        "Vary": "HX-Request",
+    }
+    sent = _tags(request.headers.get("if-none-match"))
+    if "*" in sent or etag in sent:
+        return Response(status_code=304, headers=headers)
+    return Response(html, media_type="text/html; charset=utf-8", headers=headers)
