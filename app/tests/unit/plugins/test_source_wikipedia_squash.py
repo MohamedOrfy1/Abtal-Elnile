@@ -10,7 +10,7 @@ import pytest
 
 from abtal.sports.contracts import RawDocument, StagedResultIn
 from abtal_source_wikipedia_squash import plugin, season_title, season_url
-from abtal_source_wikipedia_squash.season_page import NotASeasonPageError
+from abtal_source_wikipedia_squash.season_page import NotASeasonPageError, tier_of
 
 pytestmark = pytest.mark.unit
 
@@ -32,8 +32,17 @@ def player(name: str, country: str = "Egypt", href: str | None = None) -> str:
     return f'{flag(country)}<a href="{link}">{name}</a>'
 
 
-def tournament(name: str, *draws: str, rowspan: int = 1, place: str = "Cairo, Egypt") -> str:
-    labels = "".join(f"<br><i><b>{draw}</b></i>: Challenger 3" for draw in draws)
+def tournament(
+    name: str,
+    *draws: str,
+    rowspan: int = 1,
+    place: str = "Cairo, Egypt",
+    tiers: tuple[str, ...] = (),
+) -> str:
+    named = tiers or ("Challenger 3",) * len(draws)
+    labels = "".join(
+        f"<br><i><b>{draw}</b></i>: {tier}" for draw, tier in zip(draws, named, strict=True)
+    )
     span = f' rowspan="{rowspan}"' if rowspan > 1 else ""
     return f"<td{span}><b>{name}</b><br>{flag('Egypt')}{place}{labels}</td>"
 
@@ -142,6 +151,66 @@ def test_a_tournament_with_two_draws_spans_two_rows() -> None:
         ("Mostafa Asal", "senior_men", date(2025, 12, 7)),
         ("Nour El Sherbini", "senior_women", date(2025, 12, 7)),
     ]
+
+
+@pytest.mark.parametrize(
+    ("label", "tier"),
+    [
+        ("World Events – Platinum", "platinum"),
+        ("PSA World Tour Gold", "gold"),
+        ("World Tour – Silver", "silver"),
+        ("Bronze", "bronze"),
+        ("Copper", "copper"),
+        ("PSA World Championship", "world_championship"),
+        ("World Championships", "world_championship"),
+        ("PSA World Tour Finals", "world_tour_finals"),
+        ("Challenger 15", "challenger_15"),
+        ("Challenger Tour 30", "challenger_30"),
+        ("challenger3", "challenger_3"),
+        ("Challenger 0", None),
+        ("Satellite", None),
+        ("", None),
+    ],
+)
+def test_tier_labels(label: str, tier: str | None) -> None:
+    assert tier_of(label) == tier
+
+
+def test_each_draw_carries_its_own_tier() -> None:
+    doc = page(
+        "<tr>"
+        + tournament(
+            "Madeira International",
+            "Men",
+            "Women",
+            rowspan=2,
+            tiers=("Challenger 15", "Challenger 6"),
+        )
+        + '<td rowspan="2">1–7 December</td>'
+        + f"<td>{player('Ali Farag')}</td><td></td><td></td><td></td></tr>",
+        row(player("Farida Walid"), "", "", ""),
+    )
+
+    found = parsed(doc)
+
+    assert [(r.event.category, r.payload, r.schema_version) for r in found] == [
+        ("senior_men", {"placement_round": "W", "tier": "challenger_15"}, 2),
+        ("senior_women", {"placement_round": "W", "tier": "challenger_6"}, 2),
+    ]
+
+
+def test_an_unknown_tier_is_left_out() -> None:
+    doc = page(
+        "<tr>"
+        + tournament("Odd Open", "Men", tiers=("Exhibition",))
+        + "<td>1–7 December</td>"
+        + f"<td>{player('Mostafa Asal')}</td><td></td><td></td><td></td></tr>"
+    )
+
+    [found] = parsed(doc)
+
+    assert found.payload == {"placement_round": "W"}
+    assert found.schema_version == 2
 
 
 def test_a_draw_without_a_label_is_skipped() -> None:
