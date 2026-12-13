@@ -142,7 +142,7 @@ addopts = [
     "--strict-markers",
     "--strict-config",
     "--import-mode=importlib",
-    "--cov=abtal",
+    "--cov",  # the sources in [tool.coverage.run]: the core and every plug-in
     "--cov-report=term-missing:skip-covered",
 ]
 markers = [
