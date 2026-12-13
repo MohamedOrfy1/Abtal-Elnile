@@ -1,0 +1,41 @@
+/* The design system's tokens (docs/design-system.md), shared by the console and the public site. */
+
+:root {
+  --red-600: #c8102e;
+  --red-700: #a00d25;
+  --ink: #111111;
+  --ink-muted: #55524c;
+  --on-ink-muted: #d9d6ce;
+  --on-brand: #ffffff;
+  --paper: #fafaf7;
+  --surface: #ffffff;
+  --surface-sunk: #efede6;
+  --line: #e4e1d8;
+  --line-strong: #8a867d;
+
+  --display: Changa, Tahoma, sans-serif;
+  --text: "IBM Plex Sans Arabic", Tahoma, sans-serif;
+
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+  --space-9: 40px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-row: 20px;
+  --radius-panel: 32px;
+  --radius-pill: 999px;
+}
+
+:root {
+  --medal-gold: #d4a017;
+  --medal-silver: #a7a9ac;
+  --medal-bronze: #9a5b28;
+  --radius-card: 24px;
+  --space-7: 56px;
+  --space-8: 72px;
+}
