@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from abtal.modules.curation import api as curation_api
 from abtal.modules.public_api import api as public_api
+from abtal.modules.search import service as search
 from abtal.platform.auth import TokenVerifier
 from abtal.platform.db import Database
 from abtal.platform.http import HealthChecks, create_http_app
@@ -38,12 +39,16 @@ def create_app(
     token_verifier: TokenVerifier | None = None,
     session_store: SessionStore | None = None,
     oidc: OidcClient | None = None,
+    meili: search.MeiliClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     db = database or Database.from_settings(settings)
     registry = plugins if plugins is not None else load_registry()
     verifier = token_verifier or TokenVerifier.from_jwks(
         issuer=settings.oidc_issuer, audience=settings.oidc_audience, jwks_url=settings.jwks_url
+    )
+    index = meili or search.MeiliClient.connect(
+        settings.meili_url, settings.meili_api_key.get_secret_value()
     )
     sessions = session_store or RedisSessionStore.from_url(settings.redis_url.get_secret_value())
     checks = HealthChecks()
@@ -56,6 +61,7 @@ def create_app(
         app.state.plugins = registry
         app.state.token_verifier = verifier
         app.state.session_store = sessions
+        app.state.meili = index
         async with httpx2.AsyncClient() as http:
             app.state.oidc = oidc or OidcClient(
                 issuer=settings.oidc_issuer,
@@ -68,6 +74,7 @@ def create_app(
                 yield
             finally:
                 await sessions.close()
+                await index.close()
                 await db.dispose()
 
     app = create_http_app(

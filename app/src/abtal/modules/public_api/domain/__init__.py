@@ -88,6 +88,17 @@ class AthleteRef(Named):
     slug: str
 
 
+class AthleteSummary(AthleteRef):
+    gender: str
+    sports: list[str]
+
+
+class AthleteSearchPage(BaseModel):
+    items: list[AthleteSummary]
+    estimated_total: int = Field(description="Meilisearch's estimate of all matches")
+    next_cursor: str | None = Field(description="Pass as ?cursor= for the next page")
+
+
 class PerformanceOut(BaseModel):
     value: float
     unit: str = Field(examples=["ms", "points", "placement", "kg"])
