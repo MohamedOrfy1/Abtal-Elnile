@@ -10,7 +10,8 @@
 
 ``api``, ``worker`` and ``relay`` serve ``/health/live`` and ``/health/ready`` for their probes.
 Every mode loads the plug-in registry first and refuses to start if a plug-in
-fails its checks (ADR-001).
+fails its checks (ADR-001). In production, every mode also refuses to start (exit 4) while a
+secret is still at its local default: its Sealed Secret is missing or misnamed.
 """
 
 import argparse
@@ -37,6 +38,8 @@ from abtal.sports.registry import PluginLoadError, PluginRegistry, load_registry
 from abtal.workers import relay, worker
 
 logger = structlog.get_logger(__name__)
+
+EXIT_UNSAFE_SETTINGS = 4
 
 
 @dataclass(frozen=True)
@@ -180,6 +183,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     settings = Settings()
     configure_logging(settings)
+    if unsafe := settings.unsafe_for_production():
+        # Names only: the values are secrets. A missing Sealed Secret stops the deploy here.
+        logger.error("settings.local_defaults_in_production", settings=unsafe)
+        return EXIT_UNSAFE_SETTINGS
 
     match args.command:
         case "api":
