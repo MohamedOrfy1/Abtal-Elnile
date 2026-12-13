@@ -1,0 +1,39 @@
+{% extends "site/base.html" %}
+{% from "site/_macros.html" import badge %}
+{% set active = "rankings" %}
+{% block title %}{{ t("site.rankings.title") }} · {{ sport.display_name }}{% endblock %}
+{% block main %}
+<section class="wrap">
+  <h2>{{ t("site.rankings.title") }}</h2>
+  <p class="meta">{{ sport.display_name }} · {{ names.get(ranking.discipline, ranking.discipline) }} · {{ names.get(ranking.category, ranking.category) }} · {{ t("site.rankings.season", season=ranking.season) }}</p>
+  <nav class="filters" aria-label="{{ t('site.rankings.pick') }}">
+    {% for s in sports %}<a class="tag{% if s.key == sport.key %} red{% endif %}" href="{{ link('/rankings/' ~ s.key) }}">{{ s.display_name }}</a>{% endfor %}
+  </nav>
+  {# A plain form: /rankings/{sport}?discipline=&category= redirects to the ranking's address. #}
+  <form class="filters" method="get" action="/rankings/{{ sport.key }}" aria-label="{{ t('site.rankings.pick') }}">
+    {% if t.lang == "en" %}<input type="hidden" name="lang" value="en">{% endif %}
+    <label>{{ t("staged.discipline") }}
+      <select name="discipline">{% for d in sport.disciplines %}<option value="{{ d.key }}"{% if d.key == ranking.discipline %} selected{% endif %}>{{ d.display_name }}</option>{% endfor %}</select>
+    </label>
+    <label>{{ t("staged.category") }}
+      <select name="category">{% for c in sport.categories %}<option value="{{ c.key }}"{% if c.key == ranking.category %} selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select>
+    </label>
+    <label>{{ t("site.rankings.season", season="") | trim }}
+      <select name="season">{% for s in seasons %}<option{% if s == ranking.season %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <button class="button" type="submit">{{ t("queue.filter.apply") }}</button>
+  </form>
+  <div class="rows">
+    {% for row in ranking.items %}
+    <a class="row lift" href="{{ link('/athletes/' ~ row.athlete.slug) }}">
+      {{ badge(row.rank) }}
+      <span class="body"><span class="title">{{ row.athlete.display_name }}</span></span>
+      <span class="tag ltr">{% if row.performance.unit == "ms" %}{{ "%.2f" | format(row.performance.value / 1000) }}s{% else %}{{ row.performance.value | int }} {{ t("unit." ~ row.performance.unit) }}{% endif %}</span>
+    </a>
+    {% else %}
+    <p class="empty">{{ t("site.rankings.none") }}</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+{% block source %}{{ t("site.footer.source") }}{% if ranking.computed_at %} · {{ t("site.footer.updated", when=t.date(ranking.computed_at.date())) }}{% endif %}{% endblock %}

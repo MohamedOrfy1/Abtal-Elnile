@@ -1,0 +1,18 @@
+{% extends "site/base.html" %}
+{% from "site/_macros.html" import result_row %}
+{% set active = "athletes" %}
+{% block title %}{{ athlete.display_name }} · {{ t("site.athlete.all_results") }}{% endblock %}
+{% block main %}
+<nav class="wrap crumbs">
+  <a href="{{ link('/athletes') }}">{{ t("site.nav.athletes") }}</a><span aria-hidden="true">/</span>
+  <a href="{{ link('/athletes/' ~ athlete.slug) }}">{{ athlete.display_name }}</a><span aria-hidden="true">/</span>
+  <span>{{ t("site.athlete.all_results") }}</span>
+</nav>
+<section class="wrap">
+  <h2>{{ t("site.athlete.all_results") }}</h2>
+  <div class="rows">
+    {% for r in page.items %}{{ result_row(r, t, link) }}{% else %}<p class="empty">{{ t("site.athlete.no_results") }}</p>{% endfor %}
+  </div>
+  {% if page.next_cursor %}<nav class="pager"><a class="button" href="{{ link('/athletes/' ~ athlete.slug ~ '/results', cursor=page.next_cursor) }}">{{ t("site.more") }}</a></nav>{% endif %}
+</section>
+{% endblock %}

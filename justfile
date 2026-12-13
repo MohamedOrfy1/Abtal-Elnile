@@ -131,6 +131,7 @@ image-check tag="abtal:dev": (image tag) up
     docker run --rm "${stack[@]}" {{tag}} reindex >/dev/null && echo "reindex rebuilt the search index"
     probe api
     curl --fail --silent --output /dev/null "http://127.0.0.1:$last_port/console/static/htmx-2.0.4.min.js" && echo "console static files shipped"
+    curl --fail --silent "http://127.0.0.1:$last_port/" | grep -q 'lang="ar" dir="rtl"' && curl --fail --silent --output /dev/null "http://127.0.0.1:$last_port/static/site.css" && echo "public site served in Arabic, with its stylesheet"
     test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$last_port/console/sign-in")" = 303 && echo "console sign-in redirects to Keycloak (state kept in Redis)"
     probe worker
     probe relay

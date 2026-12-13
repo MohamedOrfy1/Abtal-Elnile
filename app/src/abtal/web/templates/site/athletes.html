@@ -1,0 +1,34 @@
+{% extends "site/base.html" %}
+{% set active = "athletes" %}
+{% block title %}{{ q or t("site.nav.athletes") }}{% endblock %}
+{% block main %}
+<section class="wrap">
+  <h2>{{ t("site.nav.athletes") }}</h2>
+  {# Search as you type: HTMX asks for the hits a moment after typing stops. #}
+  <form method="get" action="/athletes" role="search"
+        hx-get="/athletes" hx-target="#hits" hx-swap="outerHTML" hx-push-url="true"
+        hx-trigger="input changed delay:300ms from:#q, change from:select, submit">
+    {% if t.lang == "en" %}<input type="hidden" name="lang" value="en">{% endif %}
+    <div class="search">
+      <label class="sr-only" for="q">{{ t("site.search.label") }}</label>
+      <input id="q" type="search" name="q" value="{{ q }}" placeholder="{{ t('site.search.placeholder') }}" autocomplete="off">
+      <button class="button" type="submit">{{ t("site.search.submit") }}</button>
+    </div>
+    <div class="filters">
+      <label>{{ t("site.filter.sport") }}
+        <select name="sport">
+          <option value="">{{ t("site.filter.all") }}</option>
+          {% for s in sports %}<option value="{{ s.key }}"{% if s.key == sport %} selected{% endif %}>{{ s.display_name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>{{ t("site.filter.gender") }}
+        <select name="gender">
+          <option value="">{{ t("site.filter.all") }}</option>
+          {% for g in ("f", "m") %}<option value="{{ g }}"{% if g == gender %} selected{% endif %}>{{ t("site.gender." ~ g) }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+  </form>
+  {% include "site/_hits.html" %}
+</section>
+{% endblock %}

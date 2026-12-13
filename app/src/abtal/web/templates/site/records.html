@@ -1,0 +1,25 @@
+{% extends "site/base.html" %}
+{% set active = "records" %}
+{% block title %}{{ t("site.records.title") }} · {{ sport.display_name }}{% endblock %}
+{% block main %}
+<section class="wrap">
+  <h2>{{ t("site.records.title") }}</h2>
+  <nav class="filters" aria-label="{{ t('site.filter.sport') }}">
+    {% for s in sports %}<a class="tag{% if s.key == sport.key %} red{% endif %}" href="{{ link('/records/' ~ s.key) }}">{{ s.display_name }}</a>{% endfor %}
+    <a class="tag{% if history %} red{% endif %}" href="{{ link('/records/' ~ sport.key, history=('' if history else 'true')) }}">{{ t("site.records.history") }}</a>
+  </nav>
+  <div class="rows">
+    {% for rec in records.items %}
+    <a class="row lift" href="{{ link('/athletes/' ~ rec.athlete.slug) }}">
+      <span class="body">
+        <span class="title">{{ names.get(rec.discipline, rec.discipline) }} · {{ names.get(rec.category, rec.category) }}</span>
+        <span class="meta">{{ rec.athlete.display_name }} · {{ t.date(rec.set_on) }}{% if not rec.current %} · {{ t("site.records.previous") }}{% endif %}</span>
+      </span>
+      <span class="tag{% if rec.current %} red{% endif %} ltr">{% if rec.performance.unit == "ms" %}{{ "%.2f" | format(rec.performance.value / 1000) }}s{% else %}{{ rec.performance.value }} {{ t("unit." ~ rec.performance.unit) }}{% endif %}</span>
+    </a>
+    {% else %}
+    <p class="empty">{{ t("site.records.none") }}</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

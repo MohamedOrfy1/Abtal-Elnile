@@ -1,0 +1,61 @@
+{% extends "site/base.html" %}
+{% from "site/_macros.html" import result_row %}
+{% set active = "athletes" %}
+{% block title %}{{ athlete.display_name }}{% endblock %}
+{% block main %}
+<nav class="wrap crumbs" aria-label="{{ t('site.nav.athletes') }}">
+  <a href="{{ link('/athletes') }}">{{ t("site.nav.athletes") }}</a><span aria-hidden="true">/</span><span>{{ athlete.display_name }}</span>
+</nav>
+<section class="wrap">
+  <div class="hero reveal">
+    <div class="hero-text">
+      <div class="chips">
+        {% for s in athlete.sports %}<span class="chip">{{ t.sport(s) }}</span>{% endfor %}
+        {% for a in athlete.current_affiliations %}<span class="chip">{{ a.organization.display_name }}</span>{% endfor %}
+      </div>
+      <h1{% if athlete.display_name | length > 14 %} class="long"{% endif %}>{{ athlete.display_name }}</h1>
+      {% set other = athlete.name_en if t.lang == "ar" else athlete.name_ar %}
+      {% if other and other != athlete.display_name %}<span class="latin" {% if t.lang == "en" %}dir="rtl" lang="ar"{% endif %}>{{ other }} · EGY</span>{% endif %}
+      {% if athlete.birth_year %}<span class="lead">{{ t("site.athlete.born", year=athlete.birth_year) }}</span>{% endif %}
+    </div>
+    <div class="stats">
+      {% if best_rank %}
+      <div class="stat"><span class="value ltr">#{{ best_rank }}</span><span class="label">{{ t("site.athlete.rank") }}</span></div>
+      {% endif %}
+      {% if titles %}
+      <div class="stat"><span class="value medal">{{ titles }}</span><span class="label">{{ t("site.athlete.titles") }}</span></div>
+      {% endif %}
+      <div class="stat"><span class="value">{{ result_count }}{% if more_than %}+{% endif %}</span><span class="label">{{ t("site.athlete.results") }}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap section reveal d2">
+  <div class="split">
+    <div>
+      <h2>{{ t("site.athlete.latest") }}</h2>
+      <div class="rows">
+        {% for r in athlete.latest_results %}{{ result_row(r, t, link) }}{% else %}<p class="empty">{{ t("site.athlete.no_results") }}</p>{% endfor %}
+      </div>
+      {% if athlete.latest_results %}<p><a class="underline" href="{{ link('/athletes/' ~ athlete.slug ~ '/results') }}">{{ t("site.athlete.all_results") }}</a></p>{% endif %}
+    </div>
+    <div class="folders">
+      {% for r in athlete.rankings[:2] %}
+      <a class="folder lift {{ 'red' if loop.first else 'ink' }}" href="{{ link('/rankings/' ~ r.sport ~ '/' ~ r.discipline ~ '/' ~ r.category, season=r.season) }}">
+        <span class="name">{{ t("site.athlete.rank") }}</span>
+        <span class="big ltr">#{{ r.rank }}</span>
+        <span class="foot"><span>{{ t.sport(r.sport) }} · {{ t("site.rankings.season", season=r.season) }}</span></span>
+      </a>
+      {% endfor %}
+      {% for rec in athlete.records %}
+      <a class="folder lift" href="{{ link('/records/' ~ rec.sport) }}">
+        <span class="name">{{ t("site.athlete.records") }}</span>
+        <span class="big ltr">{% if rec.performance.unit == "ms" %}{{ "%.2f" | format(rec.performance.value / 1000) }}s{% else %}{{ rec.performance.value | round(1) }}{% endif %}</span>
+        <span class="foot"><span>{{ t.date(rec.set_on) }}</span></span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block source %}{{ t("site.footer.source") }}{% if updated %} · {{ t("site.footer.updated", when=t.date(updated.date())) }}{% endif %}{% endblock %}

@@ -1,0 +1,23 @@
+<div id="hits" aria-live="polite">
+  {% if down %}
+  <p class="empty">{{ t("site.search.down") }}</p>
+  {% elif found.items %}
+  <p class="meta">{{ t("site.search.count", count=found.estimated_total) }}</p>
+  <div class="rows">
+    {% for a in found.items %}
+    <a class="row lift" href="{{ link('/athletes/' ~ a.slug) }}">
+      <span class="body">
+        <span class="title">{{ a.display_name }}</span>
+        <span class="meta">{% if t.lang == "ar" and a.name_en %}<span class="ltr">{{ a.name_en }}</span>{% elif a.name_ar %}{{ a.name_ar }}{% endif %}</span>
+      </span>
+      {% for s in a.sports %}<span class="tag">{{ t.sport(s) }}</span>{% endfor %}
+    </a>
+    {% endfor %}
+  </div>
+  {% if found.next_cursor %}
+  <nav class="pager"><a class="button" href="{{ link('/athletes', q=q, sport=sport, gender=gender, cursor=found.next_cursor) }}">{{ t("site.more") }}</a></nav>
+  {% endif %}
+  {% else %}
+  <p class="empty">{{ t("site.search.none") }}</p>
+  {% endif %}
+</div>
