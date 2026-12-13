@@ -31,7 +31,7 @@ def _upper(value: object) -> object:
 # Secrets whose defaults are the local stack's throwaway credentials (compose.yaml). Fine on a
 # laptop; in production each must come from its Sealed Secret, so a default there means the
 # Secret is missing or misnamed.
-LOCAL_ONLY_SECRETS = ("database_url", "rabbitmq_url")
+LOCAL_ONLY_SECRETS = ("database_url", "rabbitmq_url", "redis_url", "oidc_client_secret")
 
 LogLevel = Annotated[Literal["DEBUG", "INFO", "WARNING", "ERROR"], BeforeValidator(_upper)]
 
@@ -76,6 +76,18 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/abtal"
     oidc_audience: str = "abtal-api"
     oidc_jwks_url: str | None = None
+
+    # The curator console's browser sign-in (build step 12): the confidential client ``abtal-web``
+    # (authorization code flow with PKCE). Keycloak sends the browser back to
+    # ``<public_url>/console/auth/callback``, so public_url is where people reach the app.
+    public_url: str = "http://localhost:8000"
+    oidc_client_id: str = "abtal-web"
+    oidc_client_secret: SecretStr = SecretStr("abtal-web-local-secret")
+
+    # Console sessions live in Redis (a cache: losing it only signs curators out). The browser
+    # holds a random session ID; the tokens never leave the server.
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
+    session_ttl_s: int = Field(default=8 * 3600, ge=60)  # a working day, renewed on each visit
 
     # Largest CSV a curator may upload (10,000 rows fit in about 2 MB).
     csv_max_bytes: int = Field(default=5_000_000, ge=1)

@@ -1,0 +1,38 @@
+{# While the worker stages the rows, HTMX asks again every 2 seconds; the answer without a
+   trigger stops it. Nothing on the page moves meanwhile (design system: nothing loops). #}
+<section id="batch"{% if batch.status.value == "received" %} hx-get="/console/batches/{{ batch.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+  <div class="panel">
+    <dl class="facts">
+      <dt>{{ t("batch.file") }}</dt><dd class="ltr">{{ batch.filename or batch.source_key }}</dd>
+      <dt>{{ t("upload.sport") }}</dt><dd>{{ t.sport(batch.sport_key) }}</dd>
+      <dt>{{ t("queue.col.status") }}</dt><dd><span class="chip strong">{{ t("batch." ~ batch.status.value) }}</span></dd>
+      <dt>{{ t("batch.rows") }}</dt><dd class="number">{{ batch.row_count }}</dd>
+      <dt>{{ t("batch.staged_count") }}</dt><dd class="number">{{ batch.staged_count }}</dd>
+      <dt>{{ t("batch.invalid") }}</dt><dd class="number">{{ batch.invalid_count }}</dd>
+      <dt>{{ t("batch.duplicates") }}</dt><dd class="number">{{ batch.duplicate_count }}</dd>
+    </dl>
+  </div>
+  {% if batch.status.value == "received" %}
+  <p class="notice">{{ t("batch.processing") }}</p>
+  {% elif batch.status.value == "failed" %}
+  <div class="notice error" role="alert"><strong>{{ t("batch.failed") }}:</strong> <span class="ltr" lang="en">{{ batch.error }}</span></div>
+  {% else %}
+  <p><a class="button" href="/console/queue?batch={{ batch.id }}">{{ t("batch.review") }}</a></p>
+  {% endif %}
+  {% if batch.skipped %}
+  <h2>{{ t("batch.skipped") }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">{{ t("batch.row") }}</th><th scope="col">{{ t("staged.problems") }}</th></tr></thead>
+      <tbody>
+        {% for row in batch.skipped %}
+        <tr>
+          <td class="number">{{ row.row_number }}</td>
+          <td><ul class="plain">{% for issue in row.issues %}<li class="ltr" lang="en"><code>{{ issue.pointer }}</code> {{ issue.message }}</li>{% endfor %}</ul></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>

@@ -158,7 +158,7 @@ Coverage targets: 90% for domain code and plug-ins, 80% overall. CI reports cove
 | Postgres data corrupted or deleted by mistake | Up to the chosen recovery point | CloudNativePG point-in-time recovery from R2 into a new cluster, then switch the app's database secret |
 | Laptop disk or laptop dies | ≤ 15 min of writes | On any machine: steps 2–7 of Server setup, restoring the Sealed Secrets key; the Postgres cluster bootstraps from the R2 backup. Target: site back within 1 hour |
 | Home power or internet cut | None | Cloudflare keeps serving cached pages; the cluster resumes on power-up (k3s and all workloads start automatically) |
-| Meilisearch or Redis lost | None | Both are rebuilt: a reindex job replays from Postgres; Redis starts empty |
+| Meilisearch or Redis lost | None | Both are rebuilt: a reindex job replays from Postgres; Redis starts empty, which signs curators out of the console (their sessions live there) |
 
 The full laptop-loss drill is rehearsed once in week 4 on a spare VM and timed for the README.
 
