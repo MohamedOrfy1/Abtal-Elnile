@@ -60,10 +60,11 @@ One image, five run modes, one per workload (ADR-001):
 | Command | What it runs | Ready when |
 | --- | --- | --- |
 | `abtal api [--reload]` | Public API (`/v1`), curation API (`/curation/v1`), web pages | Postgres answers |
-| `abtal worker` | Event consumers: `csv_import` stages uploaded CSVs; `rankings` and `records` rebuild read models when results are published | Postgres and RabbitMQ answer |
+| `abtal worker` | Event consumers: `csv_import` stages uploaded CSVs; `rankings` and `records` rebuild read models when results are published; `search` keeps the athletes index current | Postgres and RabbitMQ answer |
 | `abtal relay` | The outbox relay; one copy active at a time, others on standby | Postgres and RabbitMQ answer |
 | `abtal adapter <source> [--since DATE] [--until DATE]` | One run of a source plug-in: fetch, keep and parse its pages, stage the results for review. For its Kubernetes CronJob | (a Job: no probes) |
 | `abtal migrate` | Alembic upgrade to head, then the sport catalog from the plug-ins, as a PreSync Job before each deploy | (a Job: no probes) |
+| `abtal reindex` | Rebuild the search index from Postgres (after a restore, or when the indexed document changes) | (a Job: no probes) |
 
 `api`, `worker` and `relay` serve `/health/live` and `/health/ready`. Locally, run the background modes next to the API on their own ports: `uv run --directory app abtal worker --port 8001` and `... abtal relay --port 8002`.
 
@@ -87,6 +88,7 @@ Settings come from environment variables (`.env` is loaded by `just`):
 | `ABTAL_OIDC_CLIENT_ID`, `ABTAL_OIDC_CLIENT_SECRET` | `abtal-web`, the local realm's secret | The console's confidential Keycloak client; the secret is required in production |
 | `ABTAL_REDIS_URL` | the local stack's Redis | Console sessions; a secret: required in production |
 | `ABTAL_SESSION_TTL_S` | `28800` (8 hours) | How long a console session lasts without a visit |
+| `ABTAL_MEILI_URL`, `ABTAL_MEILI_API_KEY` | the local stack's Meilisearch and master key | Athlete search; the key is a secret, required in production |
 | `ABTAL_ADAPTER_CONTACT` | unset | How a site can reach whoever runs the adapters (an email address or web page), sent in the User-Agent. `abtal adapter` refuses to run without it |
 | `ABTAL_DOCUMENT_STORE_DIR` | `var/documents` | Where adapters keep the raw pages they fetch (R2 in production, build step 16) |
 | `ABTAL_ADAPTER_WINDOW_DAYS` | `365` | How far back a run looks when `--since` isn't given |
@@ -159,6 +161,7 @@ Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `cur
 | Endpoint | Returns | `max-age` |
 | --- | --- | --- |
 | `GET /sports`, `GET /sports/{sport}/schemas/{version}?kind=result\|match` | Sports with disciplines and categories; a payload's JSON Schema | 1 h, 1 day |
+| `GET /athletes?q=` | Search by name in Arabic or English, any common spelling; `sport`, `gender`, `governorate`, `club` (an organization ID), `limit`, `cursor` | 60 s |
 | `GET /athletes/{slug}` | Profile: names, current clubs, sports, latest results, rankings, records held | 5 min |
 | `GET /athletes/{slug}/results` | Career results, newest first; `sport`, `level`, `limit`, `cursor` | 5 min |
 | `GET /competitions`, `GET /competitions/{id}` | Competitions (`sport`, `level`, `country`, cursor), one with its events | 5 min |
@@ -173,7 +176,17 @@ Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `cur
 - **Caching:** every answer has a weak `ETag` (`If-None-Match` gets `304`) and `Cache-Control: public, max-age, stale-while-revalidate`, from the contracts' table, for Cloudflare.
 - **Merged athletes** redirect (`301`) to the athlete they were merged into.
 
-Not built yet: athlete search (`GET /v1/athletes?q=`, step 13b with Meilisearch), head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
+Not built yet: the `age_group` search filter, head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
+
+### Search (ADR-006, build step 13b)
+
+Meilisearch holds an `athletes` index: a projection of Postgres, never a source of truth, and never holding a date of birth. Names meet three ways:
+
+1. **One normal form** for indexed names and queries alike (`platform/names.py`): Arabic letter variants folded (أ إ آ → ا, ة → ه, ى → ي), tashkeel and tatweel removed, Latin case and accents folded.
+2. **Name variants** indexed next to each name and alias: the article joined, swapped or dropped (*El Sherbini*, *Elsherbini*, *Al Sherbini*, *Sherbini*; *الشربيني*, *شربيني*).
+3. **Transliteration synonyms** (`modules/search/domain`): curated groups of one name's spellings across scripts (*محمد*, *Mohamed*, *Mohammed*, *Muhammad*…), so Arabic finds an athlete known only in English and the other way round. Meilisearch's typo tolerance covers the rest (*Sherbiny*).
+
+The worker's `search` consumer rebuilds an athlete's document on `athlete.*` and `result.*` events (sports come from published results); a merged athlete leaves the index. `abtal reindex` rebuilds everything. If Meilisearch is down, search answers `503` and the consumer's events wait and retry; nothing else depends on it.
 
 ### Curation API (`/curation/v1`)
 

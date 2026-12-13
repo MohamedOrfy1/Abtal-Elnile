@@ -104,7 +104,8 @@ image-check tag="abtal:dev": (image tag) up
     stack=(--network abtal
         --env ABTAL_DATABASE_URL=postgresql+asyncpg://abtal:abtal@postgres:5432/abtal
         --env ABTAL_RABBITMQ_URL=amqp://abtal:abtal@rabbitmq:5672/abtal
-        --env ABTAL_REDIS_URL=redis://redis:6379/0)
+        --env ABTAL_REDIS_URL=redis://redis:6379/0
+        --env ABTAL_MEILI_URL=http://meilisearch:7700)
     containers=()
     trap 'docker rm --force "${containers[@]}" >/dev/null 2>&1 || true' EXIT
     probe() {  # probe <mode>: start it, wait for liveness, check readiness and JSON logs
@@ -127,6 +128,7 @@ image-check tag="abtal:dev": (image tag) up
     sources=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sources)))' 2>/dev/null | tail -n1)
     test "$sources" = "wikipedia_squash" && echo "source plug-ins installed: $sources"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
+    docker run --rm "${stack[@]}" {{tag}} reindex >/dev/null && echo "reindex rebuilt the search index"
     probe api
     curl --fail --silent --output /dev/null "http://127.0.0.1:$last_port/console/static/htmx-2.0.4.min.js" && echo "console static files shipped"
     test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$last_port/console/sign-in")" = 303 && echo "console sign-in redirects to Keycloak (state kept in Redis)"

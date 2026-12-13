@@ -3,7 +3,7 @@
 Every answer carries an ``ETag`` and a ``Cache-Control`` lifetime from the contracts' table, so
 Cloudflare serves most traffic; ``If-None-Match`` gets a ``304``. Names come in both languages,
 with ``display_name`` in the language of ``?lang=`` or ``Accept-Language`` (English by default).
-Athlete search (``GET /v1/athletes?q=``) arrives with Meilisearch (build step 13b).
+Athlete search (``GET /v1/athletes?q=``) goes to Meilisearch (ADR-006); the rest reads Postgres.
 """
 
 from collections.abc import Iterator
@@ -18,6 +18,7 @@ from fastapi.responses import RedirectResponse
 from abtal.modules.public_api import service as public
 from abtal.modules.public_api.domain import (
     AthleteProfile,
+    AthleteSearchPage,
     CompetitionDetail,
     CompetitionPage,
     EventResults,
@@ -29,6 +30,7 @@ from abtal.modules.public_api.domain import (
     SportList,
     pick_lang,
 )
+from abtal.modules.search import service as search
 from abtal.platform.db import Database
 from abtal.platform.http.caching import cached_json
 from abtal.platform.http.problems import ProblemError
@@ -38,7 +40,7 @@ from abtal.sports.registry import PluginRegistry
 router = APIRouter(prefix="/v1", tags=["public"])
 
 DEFAULT_PAGE, MAX_PAGE = 20, 100
-HOUR, DAY = 3600, 86400
+MINUTE, HOUR, DAY = 60, 3600, 86400
 FIVE_MINUTES, TEN_MINUTES = 300, 600
 
 Level = Literal["local", "national", "continental", "world"]
@@ -54,6 +56,11 @@ def _plugins(request: Request) -> PluginRegistry:
     return plugins
 
 
+def _meili(request: Request) -> search.MeiliClient:
+    meili: search.MeiliClient = request.app.state.meili
+    return meili
+
+
 def _lang(
     lang: Annotated[Lang | None, Query(description="Language of display_name")] = None,
     accept_language: Annotated[str | None, Header()] = None,
@@ -67,6 +74,7 @@ def _today() -> datetime:
 
 Db = Annotated[Database, Depends(_database)]
 Plugins = Annotated[PluginRegistry, Depends(_plugins)]
+Meili = Annotated[search.MeiliClient, Depends(_meili)]
 Language = Annotated[Lang, Depends(_lang)]
 Limit = Annotated[int, Query(ge=1, le=MAX_PAGE)]
 
@@ -77,6 +85,8 @@ def _as_problems() -> Iterator[None]:
         yield
     except public.NotFoundError as exc:
         raise ProblemError(404, "not-found", "Not found", str(exc)) from exc
+    except public.SearchDownError as exc:
+        raise ProblemError(503, "search-unavailable", "Search is unavailable", str(exc)) from exc
 
 
 # ---------------------------------------------------------------- sports
@@ -105,6 +115,40 @@ async def sport_schema(
 
 
 # ---------------------------------------------------------------- athletes
+
+
+@router.get(
+    "/athletes",
+    response_model=AthleteSearchPage,
+    summary="Search athletes by name, in Arabic or English, with filters",
+    responses={503: {"description": "Search is unavailable"}},
+)
+async def search_athletes(
+    *,
+    request: Request,
+    meili: Meili,
+    lang: Language,
+    q: Annotated[str, Query(max_length=100, examples=["نور الشربيني", "Mohammed"])] = "",
+    sport: str | None = None,
+    gender: Literal["m", "f"] | None = None,
+    governorate: str | None = None,
+    club: UUID | None = None,
+    limit: Limit = DEFAULT_PAGE,
+    cursor: str | None = None,
+) -> Response:
+    with _as_problems():
+        page = await public.search_athletes(
+            meili,
+            lang,
+            query=q,
+            sport=sport,
+            gender=gender,
+            governorate=governorate,
+            club=club,
+            limit=limit,
+            cursor=cursor,
+        )
+    return cached_json(request, page, max_age_s=MINUTE)
 
 
 def _moved(request: Request, slug: str, old: str) -> RedirectResponse:

@@ -68,7 +68,9 @@ __all__ = [
     "add_affiliation",
     "add_alias",
     "affiliations",
+    "alias_names",
     "athlete_by_external_id",
+    "athlete_ids",
     "current_affiliations",
     "get_athlete",
     "get_athlete_by_slug",
@@ -298,3 +300,15 @@ async def current_affiliations(
             if organization is not None:
                 found.append((item, organization))
     return found
+
+
+async def alias_names(uow: UnitOfWork, athlete_id: UUID) -> list[str]:
+    """Every name the athlete is known by besides their own: spellings, sources, confirmed
+    transliterations."""
+    return [row["name"] for row in await repo.aliases(uow.session, athlete_id)]
+
+
+async def athlete_ids(
+    uow: UnitOfWork, *, after: UUID | None = None, limit: int = 500
+) -> list[UUID]:
+    return await repo.athlete_ids(uow.session, after=after, limit=limit)

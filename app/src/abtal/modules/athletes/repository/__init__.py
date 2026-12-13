@@ -380,3 +380,16 @@ async def affiliations(session: AsyncSession, athlete_id: UUID) -> list[Affiliat
         )
         for row in rows.mappings()
     ]
+
+
+async def athlete_ids(session: AsyncSession, *, after: UUID | None, limit: int) -> list[UUID]:
+    """Active athletes' IDs in ID order, ``limit`` after ``after``: for rebuilding projections."""
+    query = (
+        select(athlete.c.id)
+        .where(athlete.c.status == AthleteStatus.ACTIVE.value)
+        .order_by(athlete.c.id)
+        .limit(limit)
+    )
+    if after is not None:
+        query = query.where(athlete.c.id > after)
+    return list(await session.scalars(query))
