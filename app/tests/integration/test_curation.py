@@ -485,3 +485,75 @@ async def test_the_csv_import_consumer_listens_for_uploads(plugins: PluginRegist
 
     assert consumer.name == "csv_import"
     assert consumer.bindings == (event.event_type,)
+
+
+# ---------------------------------------------------------------- matching by source ID
+
+
+def _row(ref: str, day: int, name: str, external_id: str, round_: str = "W") -> str:
+    return (
+        f"{ref},{SOURCE},Open {day},world,2026-10-{day:02d},singles,senior_men,1,"
+        f"{name},,{external_id},{round_},"
+    )
+
+
+async def test_matching_one_row_matches_the_source_athletes_other_waiting_rows(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    rows = await imported(
+        db,
+        plugins,
+        _row("a1", 1, "Mostafa Asal", "enwiki:Mostafa_Asal"),
+        _row("a2", 2, "Mostafa Asal", "enwiki:Mostafa_Asal"),
+        _row("a3", 3, "M. Asal", "enwiki:Mostafa_Asal", "F"),
+        _row("f1", 4, "Ali Farag", "enwiki:Ali_Farag"),
+        _row("x1", 5, "Mostafa Asal", ""),  # the same name, but no source ID: left alone
+    )
+    first, *_ = rows
+    new = athletes.NewAthlete(
+        athletes.AthleteNames(given_en="Mostafa", family_en="Asal"), athletes.AthleteGender.MEN
+    )
+
+    async with unit_of_work(db) as uow:
+        matched = await curation.create_athlete_for(uow, first.id, new, CURATOR)
+
+    async with unit_of_work(db) as uow:
+        after = {
+            s.external_key.rsplit(":", 1)[1]: s
+            for s in await curation.list_staged(uow, StagedFilter(), CURATOR, limit=100)
+        }
+        audits = {
+            ref: await curation_repo.audit_entries(uow.session, "staged_result", after[ref].id)
+            for ref in ("a2", "a3")
+        }
+    assert matched.match_status is MatchStatus.NEW
+    for ref in ("a2", "a3"):
+        assert (after[ref].match_status, after[ref].athlete_id) == (
+            MatchStatus.CONFIRMED,
+            matched.athlete_id,
+        )
+    assert after["f1"].athlete_id is None
+    assert after["x1"].athlete_id is None
+    for entries in audits.values():
+        [entry] = entries
+        assert entry["action"] == "staged_result.matched_by_source_id"
+        assert entry["actor"]["id"] == CURATOR.subject
+
+
+async def test_reviewed_rows_are_not_matched_again(
+    db: Database, plugins: PluginRegistry, catalog: None, nour: UUID
+) -> None:
+    rows = await imported(
+        db,
+        plugins,
+        _row("a1", 1, "Mostafa Asal", "enwiki:Mostafa_Asal"),
+        _row("a2", 2, "Mostafa Asal", "enwiki:Mostafa_Asal"),
+    )
+    async with unit_of_work(db) as uow:
+        await curation.reject(uow, rows[1].id, "not on the page", EDITOR)
+    async with unit_of_work(db) as uow:
+        await curation.confirm_athlete(uow, rows[0].id, nour, CURATOR)
+
+    async with unit_of_work(db) as uow:
+        rejected = await curation.get_staged(uow, rows[1].id, CURATOR)
+    assert rejected.athlete_id is None

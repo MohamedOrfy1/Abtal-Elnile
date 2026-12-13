@@ -205,6 +205,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 - **UIPM publishes points per discipline.** Result pages list the total plus points and raw performance for each discipline (fencing, obstacle or riding, swimming, laser run). Older events use other formats (riding, or separate running and shooting), so the pentathlon plug-in ships one schema version per format.
 - **Athlete matching:**
   - A source ID already linked to an athlete (for example a UIPM licence number) is confirmed automatically.
+  - When a curator matches a row that carries a source ID, every other pending, unmatched row with the same ID (already staged, often from the same adapter run) is matched to the same athlete in the same transaction, each audited as `staged_result.matched_by_source_id` under that curator.
   - A score of 0.85 or more, from name similarity in Arabic and English plus date of birth and nation, becomes the top suggestion; the curator confirms with one click.
   - A score from 0.6 to 0.85 is listed as a possible match. Below 0.6, the curator is offered a new athlete.
   - Names alone never confirm a match. Thresholds are tuned after the first real imports.

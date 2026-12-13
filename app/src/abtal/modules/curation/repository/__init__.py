@@ -377,6 +377,28 @@ async def list_staged(
     return [_staged(row, candidates.get(row["id"], ())) for row in rows]
 
 
+async def unmatched_with_external_id(
+    session: AsyncSession, external_id: str, *, except_id: UUID
+) -> list[StagedResult]:
+    """Pending staged results of the same source athlete still waiting for a match, locked in ID
+    order (so two curators matching at once can't deadlock)."""
+    query = (
+        select(staged_result)
+        .where(
+            staged_result.c.athlete_external_id == external_id,
+            staged_result.c.id != except_id,
+            staged_result.c.review_status == ReviewStatus.PENDING.value,
+            staged_result.c.match_status.in_(
+                [MatchStatus.UNMATCHED.value, MatchStatus.SUGGESTED.value]
+            ),
+        )
+        .order_by(staged_result.c.id)
+        .with_for_update()
+    )
+    rows = (await session.execute(query)).mappings().all()
+    return [_staged(row) for row in rows]
+
+
 async def candidates_of(
     session: AsyncSession, staged_ids: Sequence[UUID]
 ) -> dict[UUID, tuple[Candidate, ...]]:
