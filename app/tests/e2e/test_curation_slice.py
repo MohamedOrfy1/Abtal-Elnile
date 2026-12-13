@@ -9,32 +9,25 @@ Run with `just e2e`.
 """
 
 import asyncio
-import os
 from collections.abc import Iterator
 from uuid import UUID
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import select
 
-from abtal import migrations
 from abtal.app import create_app
-from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import service as curation
 from abtal.platform.db import Database
 from abtal.platform.outbox import outbox
 from abtal.platform.settings import Settings
 from abtal.platform.unit_of_work import unit_of_work
 from abtal.sports.registry import load_registry
+from tests.e2e.conftest import ISSUER
 
 pytestmark = pytest.mark.e2e
 
-POSTGRES_PORT = int(os.environ.get("ABTAL_POSTGRES_PORT", "5432"))
-KEYCLOAK = f"http://localhost:{int(os.environ.get('ABTAL_KEYCLOAK_PORT', '8080'))}"
-ISSUER = f"{KEYCLOAK}/realms/abtal"
-DATABASE = "abtal_e2e"
 CSV = (
     b"source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
     b"athlete_name_en,placement_round\n"
@@ -59,28 +52,6 @@ def _token(username: str) -> str:
     return token
 
 
-async def _recreate_database() -> None:
-    admin = create_async_engine(
-        f"postgresql+asyncpg://abtal:abtal@localhost:{POSTGRES_PORT}/postgres",
-        isolation_level="AUTOCOMMIT",  # CREATE DATABASE can't run inside a transaction
-    )
-    try:
-        async with admin.connect() as connection:
-            await connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
-            await connection.execute(text(f"CREATE DATABASE {DATABASE}"))
-    finally:
-        await admin.dispose()
-
-
-async def _sync_catalog(url: str) -> None:
-    database = Database(url)
-    try:
-        async with unit_of_work(database) as uow:
-            await competitions.sync_catalog(uow, load_registry())
-    finally:
-        await database.dispose()
-
-
 async def _stage(url: str, batch_id: UUID) -> None:
     database = Database(url)
     try:
@@ -102,15 +73,6 @@ async def _result_events(url: str) -> list[str]:
             return list(rows)
     finally:
         await database.dispose()
-
-
-@pytest.fixture(scope="module")
-def database_url() -> str:
-    asyncio.run(_recreate_database())
-    url = f"postgresql+asyncpg://abtal:abtal@localhost:{POSTGRES_PORT}/{DATABASE}"
-    migrations.upgrade(url)
-    asyncio.run(_sync_catalog(url))
-    return url
 
 
 @pytest.fixture(scope="module")
