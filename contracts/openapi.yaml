@@ -36,6 +36,552 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReadyResponse'
+  /v1/sports:
+    get:
+      tags:
+      - public
+      summary: Sports, their disciplines and categories
+      operationId: sports_v1_sports_get
+      parameters:
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SportList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/sports/{sport}/schemas/{version}:
+    get:
+      tags:
+      - public
+      summary: The JSON Schema of a sport's result or match payload
+      operationId: sport_schema_v1_sports__sport__schemas__version__get
+      parameters:
+      - name: sport
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sport
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Version
+      - name: kind
+        in: query
+        required: false
+        schema:
+          enum:
+          - result
+          - match
+          type: string
+          default: result
+          title: Kind
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/athletes/{slug}:
+    get:
+      tags:
+      - public
+      summary: 'An athlete''s profile: names, clubs, latest results, rankings, records'
+      operationId: athlete_v1_athletes__slug__get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slug
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteProfile'
+        '301':
+          description: The athlete was merged into another
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/athletes/{slug}/results:
+    get:
+      tags:
+      - public
+      summary: An athlete's career results, newest first
+      operationId: athlete_results_v1_athletes__slug__results_get
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Slug
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      - name: level
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - local
+            - national
+            - continental
+            - world
+            type: string
+          - type: 'null'
+          title: Level
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cursor
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/competitions:
+    get:
+      tags:
+      - public
+      summary: Competitions, newest first
+      operationId: competitions_v1_competitions_get
+      parameters:
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      - name: level
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - local
+            - national
+            - continental
+            - world
+            type: string
+          - type: 'null'
+          title: Level
+      - name: country
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+          - type: 'null'
+          examples:
+          - EGY
+          title: Country
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Cursor
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/competitions/{competition_id}:
+    get:
+      tags:
+      - public
+      summary: A competition with its events
+      operationId: competition_v1_competitions__competition_id__get
+      parameters:
+      - name: competition_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Competition Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/events/{event_id}/results:
+    get:
+      tags:
+      - public
+      summary: The placings in an event, with each result's sport payload
+      operationId: event_results_v1_events__event_id__results_get
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Event Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResults'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/results/{result_id}:
+    get:
+      tags:
+      - public
+      summary: One result with its source and correction chain
+      operationId: result_v1_results__result_id__get
+      parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Result Id
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/abtal__modules__public_api__domain__ResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/rankings/{sport}/{discipline}/{category}:
+    get:
+      tags:
+      - public
+      summary: 'A national ranking for one season (default: the current one)'
+      operationId: ranking_v1_rankings__sport___discipline___category__get
+      parameters:
+      - name: sport
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sport
+      - name: discipline
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Discipline
+      - name: category
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Category
+      - name: season
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Season
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RankingOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /v1/records/{sport}:
+    get:
+      tags:
+      - public
+      summary: A sport's current national records; include_history adds previous holders
+      operationId: records_v1_records__sport__get
+      parameters:
+      - name: sport
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Sport
+      - name: include_history
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Include History
+      - name: lang
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/Lang'
+          - type: 'null'
+          description: Language of display_name
+          title: Lang
+        description: Language of display_name
+      - name: accept-language
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accept-Language
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordList'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /curation/v1/batches:
     post:
       tags:
@@ -348,7 +894,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ResultOut'
+                $ref: '#/components/schemas/abtal__modules__curation__api__ResultOut'
         '422':
           description: Validation Error
           content:
@@ -383,7 +929,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ResultOut'
+                $ref: '#/components/schemas/abtal__modules__curation__api__ResultOut'
         '422':
           description: Validation Error
           content:
@@ -392,6 +938,27 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    AffiliationOut:
+      properties:
+        organization:
+          $ref: '#/components/schemas/Named'
+        organization_type:
+          type: string
+          title: Organization Type
+        sport:
+          type: string
+          title: Sport
+        since:
+          type: string
+          format: date
+          title: Since
+      type: object
+      required:
+      - organization
+      - organization_type
+      - sport
+      - since
+      title: AffiliationOut
     AthleteInOut:
       properties:
         name_en:
@@ -428,6 +995,138 @@ components:
       - club
       - external_id
       title: AthleteInOut
+    AthleteProfile:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        slug:
+          type: string
+          title: Slug
+        gender:
+          type: string
+          title: Gender
+        birth_year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Birth Year
+          description: Adults only; never a full date of birth
+        governorate:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Governorate
+        sports:
+          items:
+            type: string
+          type: array
+          title: Sports
+        current_affiliations:
+          items:
+            $ref: '#/components/schemas/AffiliationOut'
+          type: array
+          title: Current Affiliations
+        latest_results:
+          items:
+            $ref: '#/components/schemas/abtal__modules__public_api__domain__ResultOut'
+          type: array
+          title: Latest Results
+        rankings:
+          items:
+            $ref: '#/components/schemas/AthleteRankingOut'
+          type: array
+          title: Rankings
+        records:
+          items:
+            $ref: '#/components/schemas/RecordHeld'
+          type: array
+          title: Records
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - slug
+      - gender
+      - birth_year
+      - governorate
+      - sports
+      - current_affiliations
+      - latest_results
+      - rankings
+      - records
+      title: AthleteProfile
+    AthleteRankingOut:
+      properties:
+        sport:
+          type: string
+          title: Sport
+        discipline:
+          type: string
+          title: Discipline
+        category:
+          type: string
+          title: Category
+        season:
+          type: string
+          title: Season
+        rank:
+          type: integer
+          title: Rank
+      type: object
+      required:
+      - sport
+      - discipline
+      - category
+      - season
+      - rank
+      title: AthleteRankingOut
+    AthleteRef:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        slug:
+          type: string
+          title: Slug
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - slug
+      title: AthleteRef
     BatchOut:
       properties:
         id:
@@ -552,6 +1251,43 @@ components:
       - score
       - reasons
       title: CandidateOut
+    CategoryOut:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        key:
+          type: string
+          title: Key
+        gender:
+          type: string
+          title: Gender
+          examples:
+          - f
+        age_group:
+          type: string
+          title: Age Group
+          examples:
+          - senior
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - key
+      - gender
+      - age_group
+      title: CategoryOut
     CheckResult:
       properties:
         status:
@@ -569,6 +1305,171 @@ components:
       required:
       - status
       title: CheckResult
+    CompetitionDetail:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        level:
+          type: string
+          title: Level
+        country:
+          type: string
+          title: Country
+        sport:
+          type: string
+          title: Sport
+        start_date:
+          type: string
+          format: date
+          title: Start Date
+        end_date:
+          type: string
+          format: date
+          title: End Date
+        city:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: City
+        events:
+          items:
+            $ref: '#/components/schemas/EventRef'
+          type: array
+          title: Events
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - level
+      - country
+      - sport
+      - start_date
+      - end_date
+      - city
+      - events
+      title: CompetitionDetail
+    CompetitionOut:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        level:
+          type: string
+          title: Level
+        country:
+          type: string
+          title: Country
+        sport:
+          type: string
+          title: Sport
+        start_date:
+          type: string
+          format: date
+          title: Start Date
+        end_date:
+          type: string
+          format: date
+          title: End Date
+        city:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: City
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - level
+      - country
+      - sport
+      - start_date
+      - end_date
+      - city
+      title: CompetitionOut
+    CompetitionPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/CompetitionOut'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: CompetitionPage
+    CompetitionRef:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        level:
+          type: string
+          title: Level
+        country:
+          type: string
+          title: Country
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - id
+      - level
+      - country
+      title: CompetitionRef
     CorrectionIn:
       properties:
         rank:
@@ -601,6 +1502,75 @@ components:
       - reason
       title: CorrectionIn
       description: 'The corrected result in full: send the rank and payload even if only one changes.'
+    DisciplineOut:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        key:
+          type: string
+          title: Key
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - key
+      title: DisciplineOut
+    EventRef:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_date:
+          type: string
+          format: date
+          title: Event Date
+        discipline:
+          type: string
+          title: Discipline
+        category:
+          type: string
+          title: Category
+        round:
+          type: string
+          title: Round
+      type: object
+      required:
+      - id
+      - event_date
+      - discipline
+      - category
+      - round
+      title: EventRef
+    EventResults:
+      properties:
+        event:
+          $ref: '#/components/schemas/EventRef'
+        competition:
+          $ref: '#/components/schemas/CompetitionRef'
+        items:
+          items:
+            $ref: '#/components/schemas/abtal__modules__public_api__domain__ResultOut'
+          type: array
+          title: Items
+      type: object
+      required:
+      - event
+      - competition
+      - items
+      title: EventResults
     HTTPValidationError:
       properties:
         detail:
@@ -625,6 +1595,11 @@ components:
       - pointer
       - message
       title: Issue
+    Lang:
+      type: string
+      enum:
+      - ar
+      - en
     LiveResponse:
       properties:
         status:
@@ -658,6 +1633,27 @@ components:
       - confirmed
       - new
       title: MatchStatus
+    Named:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      title: Named
     NewAthleteIn:
       properties:
         given_name_ar:
@@ -704,30 +1700,6 @@ components:
       required:
       - gender
       title: NewAthleteIn
-    PerformanceOut:
-      properties:
-        value:
-          type: number
-          title: Value
-        unit:
-          type: string
-          title: Unit
-          examples:
-          - ms
-          - placement
-          - points
-        direction:
-          type: string
-          enum:
-          - higher_is_better
-          - lower_is_better
-          title: Direction
-      type: object
-      required:
-      - value
-      - unit
-      - direction
-      title: PerformanceOut
     PublicationIn:
       properties:
         staged_result_ids:
@@ -812,6 +1784,60 @@ components:
       - status
       - detail
       title: PublishProblem
+    RankingOut:
+      properties:
+        sport:
+          type: string
+          title: Sport
+        discipline:
+          type: string
+          title: Discipline
+        category:
+          type: string
+          title: Category
+        season:
+          type: string
+          title: Season
+        computed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Computed At
+        items:
+          items:
+            $ref: '#/components/schemas/RankingRowOut'
+          type: array
+          title: Items
+      type: object
+      required:
+      - sport
+      - discipline
+      - category
+      - season
+      - computed_at
+      - items
+      title: RankingOut
+    RankingRowOut:
+      properties:
+        rank:
+          type: integer
+          title: Rank
+        athlete:
+          $ref: '#/components/schemas/AthleteRef'
+        performance:
+          $ref: '#/components/schemas/abtal__modules__public_api__domain__PerformanceOut'
+        best_result_id:
+          type: string
+          format: uuid
+          title: Best Result Id
+      type: object
+      required:
+      - rank
+      - athlete
+      - performance
+      - best_result_id
+      title: RankingRowOut
     ReadyResponse:
       properties:
         status:
@@ -830,6 +1856,92 @@ components:
       - status
       - checks
       title: ReadyResponse
+    RecordHeld:
+      properties:
+        sport:
+          type: string
+          title: Sport
+        discipline:
+          type: string
+          title: Discipline
+        category:
+          type: string
+          title: Category
+        condition:
+          type: string
+          title: Condition
+        result_id:
+          type: string
+          format: uuid
+          title: Result Id
+        performance:
+          $ref: '#/components/schemas/abtal__modules__public_api__domain__PerformanceOut'
+        set_on:
+          type: string
+          format: date
+          title: Set On
+      type: object
+      required:
+      - sport
+      - discipline
+      - category
+      - condition
+      - result_id
+      - performance
+      - set_on
+      title: RecordHeld
+    RecordList:
+      properties:
+        sport:
+          type: string
+          title: Sport
+        items:
+          items:
+            $ref: '#/components/schemas/RecordOut'
+          type: array
+          title: Items
+      type: object
+      required:
+      - sport
+      - items
+      title: RecordList
+    RecordOut:
+      properties:
+        discipline:
+          type: string
+          title: Discipline
+        category:
+          type: string
+          title: Category
+        condition:
+          type: string
+          title: Condition
+        current:
+          type: boolean
+          title: Current
+        athlete:
+          $ref: '#/components/schemas/AthleteRef'
+        performance:
+          $ref: '#/components/schemas/abtal__modules__public_api__domain__PerformanceOut'
+        set_on:
+          type: string
+          format: date
+          title: Set On
+        result_id:
+          type: string
+          format: uuid
+          title: Result Id
+      type: object
+      required:
+      - discipline
+      - category
+      - condition
+      - current
+      - athlete
+      - performance
+      - set_on
+      - result_id
+      title: RecordOut
     RejectIn:
       properties:
         reason:
@@ -842,82 +1954,24 @@ components:
       required:
       - reason
       title: RejectIn
-    ResultOut:
+    ResultPage:
       properties:
-        id:
-          type: string
-          format: uuid
-          title: Id
-        event_id:
-          type: string
-          format: uuid
-          title: Event Id
-        athlete_id:
-          type: string
-          format: uuid
-          title: Athlete Id
-        rank:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Rank
-        payload:
-          additionalProperties: true
-          type: object
-          title: Payload
-        schema_version:
-          type: integer
-          title: Schema Version
-        performance:
-          anyOf:
-          - $ref: '#/components/schemas/PerformanceOut'
-          - type: 'null'
-        status:
-          type: string
-          enum:
-          - published
-          - superseded
-          - retracted
-          title: Status
-        supersedes_id:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
-          title: Supersedes Id
-          description: The result this one corrects
-        source_document_id:
-          type: string
-          format: uuid
-          title: Source Document Id
-        published_by:
-          type: string
-          title: Published By
-        published_at:
-          type: string
-          format: date-time
-          title: Published At
-        retraction_reason:
+        items:
+          items:
+            $ref: '#/components/schemas/abtal__modules__public_api__domain__ResultOut'
+          type: array
+          title: Items
+        next_cursor:
           anyOf:
           - type: string
           - type: 'null'
-          title: Retraction Reason
+          title: Next Cursor
+          description: Pass as ?cursor= for the next page
       type: object
       required:
-      - id
-      - event_id
-      - athlete_id
-      - rank
-      - payload
-      - schema_version
-      - performance
-      - status
-      - supersedes_id
-      - source_document_id
-      - published_by
-      - published_at
-      - retraction_reason
-      title: ResultOut
+      - items
+      - next_cursor
+      title: ResultPage
     RetractionIn:
       properties:
         reason:
@@ -953,6 +2007,68 @@ components:
       - row_number
       - issues
       title: SkippedRowOut
+    SportList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SportOut'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: SportList
+    SportOut:
+      properties:
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        display_name:
+          type: string
+          title: Display Name
+        key:
+          type: string
+          title: Key
+        disciplines:
+          items:
+            $ref: '#/components/schemas/DisciplineOut'
+          type: array
+          title: Disciplines
+        categories:
+          items:
+            $ref: '#/components/schemas/CategoryOut'
+          type: array
+          title: Categories
+        current_schema_version:
+          type: integer
+          title: Current Schema Version
+        schema_versions:
+          items:
+            type: integer
+          type: array
+          title: Schema Versions
+        has_matches:
+          type: boolean
+          title: Has Matches
+      type: object
+      required:
+      - name_ar
+      - name_en
+      - display_name
+      - key
+      - disciplines
+      - categories
+      - current_schema_version
+      - schema_versions
+      - has_matches
+      title: SportOut
     StagedResultOut:
       properties:
         id:
@@ -1138,6 +2254,204 @@ components:
       - msg
       - type
       title: ValidationError
+    abtal__modules__curation__api__PerformanceOut:
+      properties:
+        value:
+          type: number
+          title: Value
+        unit:
+          type: string
+          title: Unit
+          examples:
+          - ms
+          - placement
+          - points
+        direction:
+          type: string
+          enum:
+          - higher_is_better
+          - lower_is_better
+          title: Direction
+      type: object
+      required:
+      - value
+      - unit
+      - direction
+      title: PerformanceOut
+    abtal__modules__curation__api__ResultOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_id:
+          type: string
+          format: uuid
+          title: Event Id
+        athlete_id:
+          type: string
+          format: uuid
+          title: Athlete Id
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        schema_version:
+          type: integer
+          title: Schema Version
+        performance:
+          anyOf:
+          - $ref: '#/components/schemas/abtal__modules__curation__api__PerformanceOut'
+          - type: 'null'
+        status:
+          type: string
+          enum:
+          - published
+          - superseded
+          - retracted
+          title: Status
+        supersedes_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Supersedes Id
+          description: The result this one corrects
+        source_document_id:
+          type: string
+          format: uuid
+          title: Source Document Id
+        published_by:
+          type: string
+          title: Published By
+        published_at:
+          type: string
+          format: date-time
+          title: Published At
+        retraction_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Retraction Reason
+      type: object
+      required:
+      - id
+      - event_id
+      - athlete_id
+      - rank
+      - payload
+      - schema_version
+      - performance
+      - status
+      - supersedes_id
+      - source_document_id
+      - published_by
+      - published_at
+      - retraction_reason
+      title: ResultOut
+    abtal__modules__public_api__domain__PerformanceOut:
+      properties:
+        value:
+          type: number
+          title: Value
+        unit:
+          type: string
+          title: Unit
+          examples:
+          - ms
+          - points
+          - placement
+          - kg
+      type: object
+      required:
+      - value
+      - unit
+      title: PerformanceOut
+    abtal__modules__public_api__domain__ResultOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        status:
+          type: string
+          title: Status
+          examples:
+          - published
+        athlete:
+          $ref: '#/components/schemas/AthleteRef'
+        competition:
+          $ref: '#/components/schemas/CompetitionRef'
+        event:
+          $ref: '#/components/schemas/EventRef'
+        sport:
+          type: string
+          title: Sport
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        performance:
+          anyOf:
+          - $ref: '#/components/schemas/abtal__modules__public_api__domain__PerformanceOut'
+          - type: 'null'
+        payload:
+          additionalProperties: true
+          type: object
+          title: Payload
+        schema_version:
+          type: integer
+          title: Schema Version
+        source_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Url
+        supersedes:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Supersedes
+        superseded_by:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Superseded By
+        retraction_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Retraction Reason
+        published_at:
+          type: string
+          format: date-time
+          title: Published At
+      type: object
+      required:
+      - id
+      - status
+      - athlete
+      - competition
+      - event
+      - sport
+      - rank
+      - performance
+      - payload
+      - schema_version
+      - source_url
+      - supersedes
+      - superseded_by
+      - retraction_reason
+      - published_at
+      title: ResultOut
   securitySchemes:
     keycloak:
       type: http
