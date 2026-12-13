@@ -22,11 +22,13 @@ _SLUG_JUNK = re.compile(r"[^a-z0-9]+")
 
 def normalize_name(name: str) -> str:
     """The comparable form of a name, in Arabic or Latin script."""
-    text = _TASHKEEL.sub("", name.replace(_TATWEEL, "")).translate(_ALEF_VARIANTS)
-    # Strip Latin accents; Arabic letters have no combining marks left at this point.
-    decomposed = unicodedata.normalize("NFKD", text)
-    text = "".join(char for char in decomposed if not unicodedata.combining(char))
-    text = unicodedata.normalize("NFC", text).casefold()
+    # Decompose first: compatibility forms (the ligature ﶠ, presentation forms, black-letter
+    # capitals) become plain letters, which the folding below then sees. Folding first left them
+    # for a second pass, so normalizing twice gave a different answer.
+    decomposed = unicodedata.normalize("NFKD", unicodedata.normalize("NFKD", name).casefold())
+    text = "".join(char for char in decomposed if not unicodedata.combining(char))  # accents
+    text = _TASHKEEL.sub("", text.replace(_TATWEEL, "")).translate(_ALEF_VARIANTS)
+    text = unicodedata.normalize("NFC", text)
     return " ".join(_NOT_WORD.sub(" ", text).replace("_", " ").split())
 
 
