@@ -87,6 +87,14 @@ class InvalidInputError(CurationError):
         super().__init__(f"{field}: {message}")
 
 
+class InvalidEntryError(CurationError):
+    """A result entered by hand breaks its sport's rules: every problem, to fix in the form."""
+
+    def __init__(self, issues: Sequence[ValidationIssue]) -> None:
+        self.issues = tuple(issues)
+        super().__init__("; ".join(f"{i.pointer}: {i.message}" for i in self.issues))
+
+
 class InvalidTransitionError(CurationError):
     """Not possible in the staged result's current review state."""
 
@@ -223,6 +231,7 @@ class PublishOutcome:
 # ---------------------------------------------------------------- the CSV format
 
 CSV_SOURCE_KEY: Final = "csv"
+MANUAL_SOURCE_KEY: Final = "manual"  # results entered one at a time, in a form (US-10)
 REQUIRED_COLUMNS: Final = (
     "source_ref",
     "competition_name_en",
@@ -690,7 +699,9 @@ def row_issues(staged: StagedResult, sport: SportPlugin) -> list[ValidationIssue
         issues.append(_issue("category", f"{sport.key} has no category {staged.category_key!r}"))
     if staged.rank is not None and staged.rank < 1:
         issues.append(_issue("rank", f"{staged.rank} is not a placing (1 or more)"))
-    elif staged.rank is None and staged.external_key.startswith(f"{CSV_SOURCE_KEY}:"):
+    elif staged.rank is None and staged.external_key.startswith(
+        (f"{CSV_SOURCE_KEY}:", f"{MANUAL_SOURCE_KEY}:")
+    ):
         issues.append(_issue("rank", "is required"))
     issues.extend(_payload_issues(staged, sport))
     return issues
