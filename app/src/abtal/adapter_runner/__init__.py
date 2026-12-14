@@ -3,7 +3,9 @@
 Each source gets a Kubernetes CronJob running ``abtal adapter <source>``. One run:
 
 1. ``plan`` lists the pages holding results for the window (``--since``/``--until``; by default
-   the past year up to today).
+   the past year up to today). Parsing a page may ask for more pages it links to (a list's event
+   pages); those are followed too, on the same site only, each URL once, up to
+   ``MAX_FOLLOWED`` per run.
 2. Each page is fetched through the polite client (robots.txt, the source's rate limit, retries),
    kept unchanged in the document store as provenance, then parsed by the plug-in.
 3. Everything parsed is staged as one ingestion batch, in one transaction, for curators to review.
@@ -15,8 +17,10 @@ kept even when parsing fails, so the parser can be fixed against the exact bytes
 """
 
 import asyncio
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlsplit
 
 import httpx2
 import structlog
@@ -43,6 +47,7 @@ EXIT_OK = 0
 EXIT_FAILED = 1  # some pages failed, or staging did: see the logs and the batch
 EXIT_UNKNOWN_SOURCE = 2
 EXIT_NOT_CONFIGURED = 3  # no contact for the User-Agent, or a window that ends before it starts
+MAX_FOLLOWED = 500  # links followed per run: a year of UIPM events is about 100 pages
 
 logger = structlog.get_logger(__name__)
 
@@ -193,20 +198,44 @@ def collect_pages(
     worker thread: the client waits between requests, as politeness asks."""
     pages: list[FetchedPage] = []
     failures: list[str] = []
-    for task in plugin.plan(since, until):
+    queue = deque(plugin.plan(since, until))
+    seen = {task.url for task in queue}
+    followed = 0
+    while queue:
+        task = queue.popleft()
         with tracer.start_as_current_span("adapter.page", attributes={"url.full": task.url}):
-            page = _collect(plugin, client, store, task)
-        if isinstance(page, str):
-            failures.append(page)
-        else:
-            pages.append(page)
+            outcome = _collect(plugin, client, store, task)
+        if isinstance(outcome, str):
+            failures.append(outcome)
+            continue
+        page, links = outcome
+        pages.append(page)
+        for link in links:
+            if link.url in seen:
+                continue
+            seen.add(link.url)
+            if not _same_site(link.url, page.url):
+                logger.warning(
+                    "adapter.link_off_site", source=plugin.key, url=link.url, page=page.url
+                )
+                continue
+            if followed >= MAX_FOLLOWED:
+                failures.append(f"{link.url}: not followed, the run reached {MAX_FOLLOWED} links")
+                continue
+            followed += 1
+            queue.append(link)
     return pages, failures
+
+
+def _same_site(url: str, page_url: str) -> bool:
+    link, page = urlsplit(url), urlsplit(page_url)
+    return link.scheme == "https" and (link.hostname, link.port) == (page.hostname, page.port)
 
 
 def _collect(
     plugin: SourcePlugin, client: PoliteClient, store: DocumentStore, task: FetchTask
-) -> FetchedPage | str:
-    """The page, or why there is none (``"<url>: <why>"``)."""
+) -> tuple[FetchedPage, list[FetchTask]] | str:
+    """The page and the links it asks to follow, or why there is none (``"<url>: <why>"``)."""
     url = task.url
     try:
         doc = plugin.fetch(task, client)
@@ -220,9 +249,18 @@ def _collect(
     key = snapshot_key(plugin.key, digest)
     store.put(key, doc.body)
     try:
-        items = tuple(plugin.parse(doc))
+        parsed = list(plugin.parse(doc))
     except Exception as exc:  # a layout change or a parser bug: report it, keep the page
         logger.exception("adapter.parse_failed", source=plugin.key, url=url, snapshot=key)
         return f"{url}: could not be parsed ({type(exc).__name__}: {exc}); kept as {key}"
-    logger.info("adapter.page_parsed", source=plugin.key, url=url, items=len(items), snapshot=key)
-    return FetchedPage(doc.url, doc.fetched_at, digest, key, items)
+    links = [item for item in parsed if isinstance(item, FetchTask)]
+    items = tuple(item for item in parsed if not isinstance(item, FetchTask))
+    logger.info(
+        "adapter.page_parsed",
+        source=plugin.key,
+        url=url,
+        items=len(items),
+        links=len(links),
+        snapshot=key,
+    )
+    return FetchedPage(doc.url, doc.fetched_at, digest, key, items), links

@@ -5,7 +5,9 @@ client, except ``SourcePlugin.fetch``, which is handed the runner's rate-limited
 plug-in needs nothing but this module: frozen dataclasses for the data, protocols for the plug-ins.
 
 Version 1 was shaped by squash and swimming (build step 6) and the first source (build step 11),
-and frozen at build step 15, once fencing and pentathlon were built against it. The surface is
+and frozen at build step 15, once fencing and pentathlon were built against it. One additive
+change since, which every v1 plug-in survives: ``parse`` may also yield a ``FetchTask`` to follow
+a link (build step 15e, for UIPM's event list). The surface is
 recorded in contracts/plugins/contract.v1.json (``abtal.sports.surface``); a breaking change is
 version 2.
 """
@@ -300,4 +302,7 @@ class SourcePlugin(Protocol):
     def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument:
         """The only place a plug-in touches the network, and only through ``http``."""
 
-    def parse(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn]: ...
+    def parse(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn | FetchTask]:
+        """What the page holds. A ``FetchTask`` asks the runner to fetch another page this one
+        links to, such as a list's event pages or its next page; the runner keeps to this page's
+        site, fetches each URL once per run and stops following after a cap (build step 15e)."""

@@ -18,6 +18,7 @@ from importlib.metadata import EntryPoint, entry_points
 
 from abtal.sports.contracts import (
     CompetitionLevel,
+    FetchTask,
     JsonObject,
     Performance,
     RawDocument,
@@ -109,7 +110,7 @@ class SportFixtures:
 class ParseCase:
     name: str
     document: RawDocument
-    expected: tuple[StagedResultIn | StagedMatchIn, ...]
+    expected: tuple[StagedResultIn | StagedMatchIn | FetchTask, ...]  # tasks: links followed
 
 
 @dataclass(frozen=True)
