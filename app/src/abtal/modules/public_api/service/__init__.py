@@ -452,6 +452,7 @@ async def search_athletes(
     club: UUID | None,
     limit: int,
     cursor: str | None,
+    age_group: str | None = None,
 ) -> AthleteSearchPage:
     """Athletes by name in Arabic or English (any common spelling) and the filters. The cursor
     is the next result's position."""
@@ -464,6 +465,7 @@ async def search_athletes(
             gender=gender,
             governorate=governorate,
             club_id=club,
+            age_group=age_group,
             limit=limit,
             offset=offset,
         )
