@@ -19,6 +19,7 @@ from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import service as curation
 from abtal.modules.curation.domain import (
     ApprovalOutcome,
+    AuditFilter,
     Batch,
     BatchNotFoundError,
     BulkMatchOutcome,
@@ -706,3 +707,58 @@ async def retract_result(
                 uow, plugins, result_id, body.reason, principal
             )
     return ResultOut.of(retracted)
+
+
+# ---------------------------------------------------------------- the audit log (US-14)
+
+
+class AuditEntryOut(BaseModel):
+    id: int
+    at: datetime
+    actor: dict[str, Any] = Field(description="{type, id, role}")
+    action: str = Field(examples=["staged_result.verified"])
+    entity_type: str
+    entity_id: str
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+class AuditPage(BaseModel):
+    items: list[AuditEntryOut]
+    next_cursor: str | None = Field(
+        description="Pass as ?cursor= for older entries; null at the end"
+    )
+
+
+@router.get("/audit", summary="The audit log, newest first (editors)")
+async def read_audit(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    actor: Annotated[str | None, Query(description="An actor's id")] = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+    cursor: Annotated[int | None, Query(ge=1)] = None,
+) -> AuditPage:
+    filters = AuditFilter(entity_type, entity_id, actor, since, until)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            entries = await curation.read_audit(uow, filters, principal, limit=limit, before=cursor)
+    items = [
+        AuditEntryOut(
+            id=e.id,
+            at=e.at,
+            actor=dict(e.actor),
+            action=e.action,
+            entity_type=e.entity_type,
+            entity_id=e.entity_id,
+            before=dict(e.before) if e.before is not None else None,
+            after=dict(e.after) if e.after is not None else None,
+        )
+        for e in entries
+    ]
+    next_cursor = str(entries[-1].id) if len(entries) == limit else None
+    return AuditPage(items=items, next_cursor=next_cursor)

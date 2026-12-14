@@ -24,6 +24,8 @@ from abtal.modules.curation.domain import (
     POSSIBLE_MATCH,
     ApprovalOutcome,
     AthleteFields,
+    AuditEntry,
+    AuditFilter,
     Batch,
     BatchKind,
     BatchNotFoundError,
@@ -80,6 +82,8 @@ __all__ = [
     "MAX_PUBLICATION",
     "ApprovalOutcome",
     "AthleteFields",
+    "AuditEntry",
+    "AuditFilter",
     "Batch",
     "BatchKind",
     "BatchNotFoundError",
@@ -111,6 +115,7 @@ __all__ = [
     "get_staged",
     "list_staged",
     "publish",
+    "read_audit",
     "receive_csv",
     "reject",
     "retract_result",
@@ -995,3 +1000,22 @@ async def _audit(
         before=before,
         after=after,
     )
+
+
+# ---------------------------------------------------------------- the audit log (US-14)
+
+
+async def read_audit(
+    uow: UnitOfWork,
+    filters: AuditFilter,
+    principal: Principal,
+    *,
+    limit: int,
+    before: int | None = None,
+) -> list[AuditEntry]:
+    """Every recorded change, newest first (FR-16): who did what to which record, before and
+    after. Editors only: it names curators and shows rejected and unpublished rows."""
+    _require(principal, Role.EDITOR)
+    if filters.since and filters.until and filters.since >= filters.until:
+        raise InvalidInputError("since", "must be before until")
+    return await repo.list_audit(uow.session, filters, limit=limit, before=before)

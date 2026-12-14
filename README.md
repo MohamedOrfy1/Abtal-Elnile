@@ -224,6 +224,7 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `POST /approvals` | editor | Same scope: verify and publish every row this editor may, up to 300 per call; never the caller's own entries |
 | `POST /results/{id}/corrections` | editor | `{"rank", "payload", "reason"}` (and optionally a new `source_url`): publishes the corrected result, which supersedes this one; `201` |
 | `POST /results/{id}/retraction` | editor | `{"reason": …}`: withdraws the result for good |
+| `GET /audit` | editor | The audit log, newest first: filter by `entity_type`, `entity_id`, `actor`, `since`, `until`; `?limit=` and `?cursor=` |
 
 Locally, get a token with the dev client: `curl -d grant_type=password -d client_id=abtal-dev -d username=curator -d password=curator http://localhost:8080/realms/abtal/protocol/openid-connect/token`. The CSV columns are in the API contracts doc; each sport's own columns come from its plug-in's CSV mapping.
 
