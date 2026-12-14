@@ -1,0 +1,60 @@
+{# Bulk actions on the queue (build step 15d): curators create athletes from source IDs; editors
+   also approve all. Both act on the current batch and sport filters, like the API's scope. #}
+{% if bulk_matched %}
+<div class="notice" role="status">
+  {{ t("bulk.created", created=bulk_matched.athletes_created, linked=bulk_matched.athletes_linked, rows=bulk_matched.rows_matched) }}
+  {% if bulk_matched.skipped %}
+  <details>
+    <summary>{{ t("bulk.left", count=bulk_matched.skipped | length) }}</summary>
+    <ul>
+      {% for external_id, reason in bulk_matched.skipped %}
+      <li><a href="/console/queue?{{ source_query(external_id) }}">{{ external_id }}</a>: {{ reason }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% if approved %}
+<div class="notice" role="status">
+  {{ t("bulk.approved", verified=approved.verified, published=approved.published, failed=approved.failed | length) }}
+  {% if approved.remaining %}<br>{{ t("bulk.remaining", count=approved.remaining) }}{% endif %}
+  {% if approved.skipped %}
+  <details>
+    <summary>{{ t("bulk.skipped", count=approved.skipped | sum(attribute=1)) }}</summary>
+    <ul>
+      {% for reason, count in approved.skipped %}<li>{{ count }}: {{ t("bulk.skip." ~ reason) }}</li>{% endfor %}
+      {% for staged_id, detail in approved.failed %}<li><a href="/console/staged/{{ staged_id }}">{{ staged_id }}</a>: {{ detail }}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+<div class="panel">
+  <h2>{{ t("bulk.title") }}</h2>
+  <p class="meta">{{ t("bulk.scope") }}</p>
+  <form method="post" action="/console/bulk/athletes"
+        hx-post="/console/bulk/athletes" hx-target="#queue" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if filters.sport_key %}<input type="hidden" name="sport" value="{{ filters.sport_key }}">{% endif %}
+    {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+    {% if filters.athlete_external_id %}<input type="hidden" name="source" value="{{ filters.athlete_external_id }}">{% endif %}
+    <div class="actions spaced">
+      <button class="button secondary" type="submit">{{ t("bulk.create") }}</button>
+      <span class="meta">{{ t("bulk.create_hint") }}</span>
+    </div>
+  </form>
+  {% if console.is_editor %}
+  <form method="post" action="/console/bulk/approvals"
+        hx-post="/console/bulk/approvals" hx-target="#queue" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if filters.sport_key %}<input type="hidden" name="sport" value="{{ filters.sport_key }}">{% endif %}
+    {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+    {% if filters.athlete_external_id %}<input type="hidden" name="source" value="{{ filters.athlete_external_id }}">{% endif %}
+    <div class="actions spaced">
+      <button class="button" type="submit">{{ t("bulk.approve") }}</button>
+      <span class="meta">{{ t("bulk.approve_hint", max=max_approval) }}</span>
+    </div>
+  </form>
+  {% endif %}
+</div>

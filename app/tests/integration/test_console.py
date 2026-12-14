@@ -550,3 +550,58 @@ async def test_sessions_expire_in_redis(client: TestClient, redis_client: redis.
 
     [key] = redis_client.keys("abtal:console:session:*")
     assert 0 < redis_client.ttl(key) <= Settings().session_ttl_s
+
+
+# ---------------------------------------------------------------- bulk actions (build step 15d)
+
+SOURCED_CSV = (
+    b"source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
+    b"athlete_name_en,athlete_external_id,placement_round\n"
+    b"s1,https://egsquash.example/open,Open 1,2026-10-01,singles,senior_men,1,Mostafa Asal,enwiki:Mostafa_Asal,W\n"  # noqa: E501
+    b"s2,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,1,Mostafa Asal,enwiki:Mostafa_Asal,W\n"  # noqa: E501
+    b"s3,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,2,Salah,enwiki:Salah,F\n"  # noqa: E501
+)
+
+
+async def test_create_athletes_then_approve_all_from_the_queue(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    response = client.post(
+        "/console/batches",
+        data={"sport": "squash", "csrf_token": csrf(client)},
+        files={"file": ("open.csv", SOURCED_CSV, "text/csv")},
+    )
+    batch_id = UUID(response.headers["location"].rsplit("/", 1)[1])
+    async with unit_of_work(db) as uow:
+        await curation.stage_batch(uow, plugins, batch_id)
+
+    curators_queue = client.get(f"/console/queue?batch={batch_id}")
+    assert "إنشاء اللاعبين من معرّفات المصدر" in curators_queue.text
+    assert "اعتماد الكل" not in curators_queue.text  # editors only
+
+    created = post(client, "/console/bulk/athletes", batch=str(batch_id))
+    assert created.status_code == 200, created.text
+    assert created.text.lstrip().startswith('<section id="queue"')
+    assert "أُنشئ 1 لاعبًا، ورُبط 0، وطوبقت 2 نتيجة." in created.text
+    assert "تُرك 1 للمراجعة اليدوية" in created.text
+    assert "/console/queue?source=enwiki%3ASalah" in created.text
+
+    one_source = client.get("/console/queue?source=enwiki%3ASalah")
+    assert "Salah" in one_source.text
+    assert "Mostafa Asal" not in one_source.text
+
+    as_(client, "editor")
+    approved = post(client, "/console/bulk/approvals", batch=str(batch_id))
+    assert approved.status_code == 200, approved.text
+    assert "تم التحقق من 2 ونُشرت 2، ولم تُنشر 0." in approved.text
+    assert "بلا لاعب مؤكد" in approved.text
+
+
+async def test_a_curator_cannot_approve_all(client: TestClient) -> None:
+    as_(client, "curator")
+
+    refused = post(client, "/console/bulk/approvals")
+
+    assert refused.status_code == 403
+    assert "دورك لا يسمح بذلك" in refused.text

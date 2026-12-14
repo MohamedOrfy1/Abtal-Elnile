@@ -107,6 +107,43 @@ MESSAGES: Final[Mapping[str, tuple[str, str]]] = {
         "{published} published, {failed} not.",
     ),
     "queue.unnamed": ("بلا اسم", "No name"),
+    # bulk curation (build step 15d)
+    "queue.source_only": ("نتائج {source} فقط.", "Only {source}'s results."),
+    "queue.all_results": ("عرض كل النتائج", "Show all results"),
+    "bulk.title": ("إجراءات جماعية", "Bulk actions"),
+    "bulk.scope": (
+        "تشمل النتائج المعلّقة في هذا العرض: الدفعة والرياضة المختارتين.",
+        "Covers the pending results in this view: the batch and sport chosen above.",
+    ),
+    "bulk.create": ("إنشاء اللاعبين من معرّفات المصدر", "Create athletes from source IDs"),
+    "bulk.create_hint": (
+        "لاعب واحد لكل معرّف مصدر لم يُطابَق بعد. يُترك للمراجعة اليدوية من يشبه لاعبًا موجودًا.",
+        "One athlete per source ID still waiting. Anyone who looks like an existing athlete is "
+        "left for you to match.",
+    ),
+    "bulk.created": (
+        "أُنشئ {created} لاعبًا، ورُبط {linked}، وطوبقت {rows} نتيجة.",
+        "{created} athletes created, {linked} linked, {rows} results matched.",
+    ),
+    "bulk.left": ("تُرك {count} للمراجعة اليدوية", "{count} left for you"),
+    "bulk.approve": ("اعتماد الكل", "Approve all"),
+    "bulk.approve_hint": (
+        "تحقّق ونشر كل نتيجة جاهزة، حتى {max} في المرة. لا تُعتمد نتائج أدخلتها بنفسك.",
+        "Verify and publish every ready result, up to {max} at a time. Results you entered "
+        "yourself are never included.",
+    ),
+    "bulk.approved": (
+        "تم التحقق من {verified} ونُشرت {published}، ولم تُنشر {failed}.",
+        "{verified} verified and {published} published, {failed} not.",
+    ),
+    "bulk.remaining": (
+        "بقيت {count} نتيجة جاهزة: اضغط «اعتماد الكل» مرة أخرى.",
+        "{count} ready results remain: press Approve all again.",
+    ),
+    "bulk.skipped": ("تُركت {count}:", "{count} left:"),
+    "bulk.skip.entered_by_you": ("أدخلتها بنفسك", "entered by you"),
+    "bulk.skip.has_problems": ("بها مشكلات", "have problems"),
+    "bulk.skip.no_athlete": ("بلا لاعب مؤكد", "no confirmed athlete"),
     # one staged result
     "staged.title": ("مراجعة نتيجة", "Review a result"),
     "staged.back": ("العودة إلى القائمة", "Back to the queue"),

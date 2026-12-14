@@ -1,5 +1,6 @@
 <section id="queue">
   {% include "_failure.html" %}
+  {% include "_bulk.html" %}
   {% if published %}
   {% set ok = published | selectattr("published") | list | length %}
   <div class="notice" role="status">{{ t("queue.published", published=ok, failed=published | length - ok) }}</div>
