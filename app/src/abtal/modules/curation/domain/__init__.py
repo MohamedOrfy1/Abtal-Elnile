@@ -14,7 +14,7 @@ import csv
 import io
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Final
@@ -169,6 +169,7 @@ class StagedResult:
     rejection_reason: str | None
     result_id: UUID | None
     candidates: tuple[Candidate, ...] = ()
+    edited_by: tuple[str, ...] = ()  # who changed it before review: they can't verify it either
     source_document_id: UUID | None = None  # the stored page an adapter read it from
 
 
@@ -606,12 +607,103 @@ def check_can_verify(staged: StagedResult, editor_subject: str) -> None:
         raise SelfVerificationError(
             f"Staged result {staged.id} was entered by you. Another editor must verify it."
         )
+    if editor_subject in staged.edited_by:
+        raise SelfVerificationError(
+            f"Staged result {staged.id} was edited by you. Another editor must verify it."
+        )
     if staged.validation_errors:
         raise NotReadyError(
             f"staged result {staged.id} has {len(staged.validation_errors)} problem(s) to fix"
         )
     if staged.match_status not in {MatchStatus.CONFIRMED, MatchStatus.NEW}:
         raise NotReadyError(f"staged result {staged.id} has no confirmed athlete yet")
+
+
+@dataclass(frozen=True)
+class StagedEdit:
+    """A curator's fix to a staged result before review (US-11): only the fields given change.
+    Who the athlete is stays the source's word; matching is how a curator says who they are."""
+
+    source_url: str | None = None
+    competition_name_en: str | None = None
+    competition_name_ar: str | None = None
+    competition_level: CompetitionLevel | None = None
+    event_date: date | None = None
+    discipline_key: str | None = None
+    category_key: str | None = None
+    round: EventRound | None = None
+    rank: int | None = None
+    payload: JsonObject | None = None
+
+    def changes(self) -> dict[str, object]:
+        return {name: value for name, value in vars(self).items() if value is not None}
+
+
+def check_can_edit(staged: StagedResult) -> None:
+    if staged.review_status is not ReviewStatus.PENDING:
+        raise InvalidTransitionError(
+            f"staged result {staged.id} is {staged.review_status.value}: only pending results "
+            "can be edited"
+        )
+
+
+def edited(staged: StagedResult, edit: StagedEdit, sport: SportPlugin, by: str) -> StagedResult:
+    """``staged`` with ``edit`` applied and its problems found again, the athlete's kept."""
+    changes = edit.changes()
+    if not changes:
+        raise InvalidInputError("body", "give at least one field to change")
+    for name in ("competition_name_en", "competition_name_ar", "source_url"):
+        if name in changes:
+            changes[name] = _clean(str(changes[name]))
+    updated = replace(staged, **changes)  # type: ignore[arg-type]
+    athlete_issues = tuple(
+        issue for issue in staged.validation_errors if issue.pointer.startswith("/athlete_")
+    )
+    issues = sorted(
+        (*athlete_issues, *row_issues(updated, sport)), key=lambda i: (i.pointer, i.message)
+    )
+    editors = staged.edited_by if by in staged.edited_by else (*staged.edited_by, by)
+    return replace(updated, validation_errors=tuple(issues), edited_by=editors)
+
+
+def row_issues(staged: StagedResult, sport: SportPlugin) -> list[ValidationIssue]:
+    """What is wrong with a staged result's event and result fields, as when it was staged."""
+    issues: list[ValidationIssue] = []
+    if staged.source_url is None:
+        issues.append(_issue("source_url", "is required: where a curator can check this result"))
+    elif not staged.source_url.startswith(("https://", "http://")):
+        issues.append(_issue("source_url", f"{staged.source_url!r} is not a web address"))
+    if staged.competition_name_en is None:
+        issues.append(_issue("competition_name_en", "is required"))
+    if staged.event_date is None:
+        issues.append(_issue("event_date", "is required"))
+    disciplines = {d.key for d in sport.disciplines}
+    if staged.discipline_key is None:
+        issues.append(_issue("discipline", "is required"))
+    elif staged.discipline_key not in disciplines:
+        issues.append(
+            _issue("discipline", f"{sport.key} has no discipline {staged.discipline_key!r}")
+        )
+    if staged.category_key is None:
+        issues.append(_issue("category", "is required"))
+    elif staged.category_key not in {c.key for c in sport.categories}:
+        issues.append(_issue("category", f"{sport.key} has no category {staged.category_key!r}"))
+    if staged.rank is not None and staged.rank < 1:
+        issues.append(_issue("rank", f"{staged.rank} is not a placing (1 or more)"))
+    elif staged.rank is None and staged.external_key.startswith(f"{CSV_SOURCE_KEY}:"):
+        issues.append(_issue("rank", "is required"))
+    issues.extend(_payload_issues(staged, sport))
+    return issues
+
+
+def _payload_issues(staged: StagedResult, sport: SportPlugin) -> list[ValidationIssue]:
+    if staged.discipline_key in {d.key for d in sport.disciplines}:
+        found = sport.validate(staged.payload, staged.schema_version, staged.discipline_key)
+    elif staged.schema_version in sport.schemas:
+        found = validate_against(sport.schemas[staged.schema_version], staged.payload)
+    else:
+        found = [ValidationIssue("", f"unknown schema version {staged.schema_version}")]
+    return [ValidationIssue("/payload" + i.pointer, i.message) for i in found]
 
 
 def check_can_reject(staged: StagedResult) -> None:
@@ -690,7 +782,7 @@ def approval_skip_reason(staged: StagedResult, editor_subject: str) -> SkipReaso
     it. The same checks as verifying one row (``check_can_verify``), as reasons, not errors."""
     if staged.review_status is ReviewStatus.VERIFIED:
         return None  # verified by someone: publishing is what's left
-    if staged.entered_by == editor_subject:
+    if staged.entered_by == editor_subject or editor_subject in staged.edited_by:
         return SkipReason.ENTERED_BY_YOU
     if staged.validation_errors:
         return SkipReason.HAS_PROBLEMS

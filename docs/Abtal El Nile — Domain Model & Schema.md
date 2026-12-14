@@ -187,7 +187,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 | A result belongs to exactly one athlete or one team entry | CHECK constraint |
 | The payload validates against its sport's schema version, and `schema_version` never changes after publishing | Service (via the sport plug-in) on stage and publish |
 | Re-running an adapter or re-uploading a CSV never creates duplicates | Unique `staged_result.external_key` and unique (`source_key`, `external_id`) on `athlete_external_id` |
-| Whoever entered a result cannot verify it | CHECK `verified_by <> entered_by`, plus a permission check in the service |
+| Whoever entered or edited a result cannot verify it | CHECK `verified_by <> entered_by` and CHECK that `verified_by` is not among `edited_by`, plus a permission check in the service |
 | Only the `editor` role can publish, correct or retract | Service permission layer, from Keycloak roles |
 | One current national record per sport, discipline, category and condition | Partial unique index `WHERE is_current` |
 | A merged athlete has no results of its own and redirects to the surviving athlete | Merge runs in one transaction and republishes each of the duplicate's results as the survivor's, superseding the old one (published results never change); CHECK on `status` and `merged_into_id` |
