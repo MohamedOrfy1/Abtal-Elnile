@@ -189,7 +189,7 @@ def test_unknown_adapter_source_fails_with_exit_code_2(monkeypatch: pytest.Monke
     assert main.main(["adapter", "squashinfo"]) == adapter_runner.EXIT_UNKNOWN_SOURCE
 
     [line] = [event for event in _events(stream) if event["event"] == "adapter.unknown_source"]
-    assert line == line | {"source": "squashinfo", "known_sources": ["wikipedia_squash"]}
+    assert line == line | {"source": "squashinfo", "known_sources": ["uipm", "wikipedia_squash"]}
     assert "trace_id" in line
 
 

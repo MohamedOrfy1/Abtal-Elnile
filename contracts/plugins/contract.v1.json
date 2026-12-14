@@ -271,7 +271,7 @@
         "rate_limit": "property -> RateLimit",
         "plan": "(self, since: date, until: date) -> Iterable[FetchTask]",
         "fetch": "(self, task: FetchTask, http: PoliteClient) -> RawDocument",
-        "parse": "(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn]"
+        "parse": "(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn | FetchTask]"
       }
     }
   }

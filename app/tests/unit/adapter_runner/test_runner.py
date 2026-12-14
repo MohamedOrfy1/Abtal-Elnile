@@ -85,6 +85,65 @@ def test_a_failing_page_never_stops_the_others(tmp_path: Path) -> None:
     assert len(list(tmp_path.rglob("*.gz"))) == 2  # b and c were kept, a was never fetched
 
 
+@dataclass
+class Lister:
+    """A source whose list page links to its event pages (as UIPM's past-events list does)."""
+
+    key = "lister"
+    sport_key = "example"
+    contract_version = 1
+    rate_limit = RateLimit(1, 1.0)
+
+    def plan(self, since: date, until: date) -> Iterable[FetchTask]:
+        return [FetchTask("https://list.example/events", "list")]
+
+    def fetch(self, task: FetchTask, http: PoliteClient) -> RawDocument:
+        return http.get(task.url)
+
+    def parse(self, doc: RawDocument) -> Iterator[StagedResultIn | StagedMatchIn | FetchTask]:
+        if doc.url.endswith("/events"):
+            yield FetchTask("https://list.example/event/a", "event")
+            yield FetchTask("https://list.example/event/b", "event")
+            yield FetchTask("https://list.example/event/a", "event")  # listed twice
+            yield FetchTask("https://list.example/events", "list")  # links back to itself
+            yield FetchTask("https://elsewhere.example/event/c", "event")  # another site
+            yield FetchTask("http://list.example/event/d", "event")  # not https
+
+
+def _collect(tmp_path: Path) -> tuple[list[str], list[str]]:
+    pages, failures = adapter_runner.collect_pages(
+        Lister(),
+        Pages(),
+        FileDocumentStore(tmp_path),
+        since=WINDOW[0],
+        until=WINDOW[1],
+        tracer=trace.get_tracer(__name__),
+    )
+    return [page.url for page in pages], failures
+
+
+def test_links_a_page_asks_for_are_followed_once_on_the_same_site(tmp_path: Path) -> None:
+    urls, failures = _collect(tmp_path)
+
+    assert urls == [
+        "https://list.example/events",
+        "https://list.example/event/a",
+        "https://list.example/event/b",
+    ]
+    assert failures == []
+
+
+def test_a_run_stops_following_links_at_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(adapter_runner, "MAX_FOLLOWED", 1)
+
+    urls, failures = _collect(tmp_path)
+
+    assert urls == ["https://list.example/events", "https://list.example/event/a"]
+    assert failures == ["https://list.example/event/b: not followed, the run reached 1 links"]
+
+
 def test_a_run_that_cannot_stage_exits_1_with_its_pages_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
