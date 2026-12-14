@@ -22,6 +22,7 @@ from abtal.modules.curation.domain import (
     ReviewStatus,
     SelfVerificationError,
     SkipReason,
+    StagedEdit,
     StagedResult,
     adapter_subject,
     approval_skip_reason,
@@ -32,6 +33,7 @@ from abtal.modules.curation.domain import (
     compare_birth_dates,
     draft_rows,
     draft_source_item,
+    edited,
     external_key,
     match_score,
     read_csv,
@@ -421,15 +423,17 @@ def test_approve_all_skips_what_verifying_one_row_would_refuse(
 
 @given(
     entered_by=st.sampled_from(["kc-curator", "kc-editor"]),
+    edited_by=st.sampled_from([(), ("kc-editor",), ("kc-curator", "kc-other")]),
     has_problems=st.booleans(),
     match=st.sampled_from(list(MatchStatus)),
 )
 def test_approve_all_and_verify_agree_on_every_pending_row(
-    entered_by: str, has_problems: bool, match: MatchStatus
+    entered_by: str, edited_by: tuple[str, ...], has_problems: bool, match: MatchStatus
 ) -> None:
     staged = replace(
         STAGED,
         entered_by=entered_by,
+        edited_by=edited_by,
         match_status=match,
         validation_errors=(ValidationIssue("", "bad"),) if has_problems else (),
     )
@@ -457,3 +461,35 @@ def test_a_full_name_splits_into_given_and_family(
     full: str | None, expected: tuple[str, str] | None
 ) -> None:
     assert split_name(full) == expected
+
+
+# ---------------------------------------------------------------- editing a staged result
+
+SQUASH = load_registry().sport("squash")
+
+
+def test_an_edit_changes_only_the_fields_given_and_records_the_editor() -> None:
+    after = edited(STAGED, StagedEdit(rank=2, competition_name_en="  Open  2026 "), SQUASH, "kc-ed")
+
+    assert (after.rank, after.competition_name_en) == (2, "Open 2026")
+    assert after.event_date == STAGED.event_date
+    assert after.edited_by == ("kc-ed",)
+    assert edited(after, StagedEdit(rank=3), SQUASH, "kc-ed").edited_by == ("kc-ed",)
+
+
+def test_an_edit_finds_the_rows_problems_again_but_keeps_the_athletes() -> None:
+    athlete_issue = ValidationIssue("/athlete_external_id", "is not like source:id")
+    staged = replace(STAGED, validation_errors=(athlete_issue,))
+
+    after = edited(staged, StagedEdit(discipline_key="doubles", rank=0), SQUASH, "kc-ed")
+
+    assert [i.pointer for i in after.validation_errors] == [
+        "/athlete_external_id",
+        "/discipline",
+        "/rank",
+    ]
+
+
+def test_an_empty_edit_is_refused() -> None:
+    with pytest.raises(InvalidInputError):
+        edited(STAGED, StagedEdit(), SQUASH, "kc-ed")
