@@ -248,7 +248,7 @@ A source adapter fetches results from a public site and stages them for the same
 
 One run of `abtal adapter <source>`:
 
-1. The plug-in's `plan(since, until)` lists the pages for the window (by default the past year up to today).
+1. The plug-in's `plan(since, until)` lists the pages for the window (by default the past year up to today). Parsing a page may ask for pages it links to (a list's event pages, its next page); the runner follows those too, on the same site only, each URL once, up to 500 per run.
 2. Each page is fetched through the runner's polite client (`adapter_runner/polite_client.py`):
    - robots.txt is read once per site, and a page it disallows is never requested;
    - one request at a time per site, spaced by the plug-in's rate limit or a longer crawl-delay;
@@ -268,11 +268,13 @@ ABTAL_ADAPTER_CONTACT=<your email or page> uv run --directory app abtal adapter 
 
 That fetches from Wikipedia for real: one page per season, five seconds apart. The tests never do; they parse saved pages.
 
+The second source is `uipm`, for modern pentathlon (build step 15e): UIPM World Pentathlon's past-events list, filtered to pentathlon and the run's window (from 2025, the obstacle format, on). Its `parse` yields each pentathlon event on the list as a page to follow, and the next list page; events for U17 and younger, masters and para-pentathlon only are not read. Each event page has a results table per gender and round ("Men | Qualifications A", "Women | Final"); every Egyptian row becomes a staged pentathlon result (schema v3, or v2 for a riding table) with its points, fencing wins and times per discipline, an eliminated discipline as 0 points with status `eliminated`, the round (`heat`, `semi`, `final`), and the external ID `uipm:<athlete page>` (`uipm:moutaz-mohamed-0`). Names are turned round from UIPM's family-first capitals ("EL ASHQAR Mohamed" → "Mohamed El Ashqar"). UIPM's robots.txt allows these pages with a 10-second crawl delay, which the rate limit matches; a year is about a hundred pages, so a run takes some twenty minutes. Limits: an event page gives its first day only, so every result is dated that day; plain "Men"/"Women" tabs at an event for several age groups, and relays, are skipped.
+
 ## Plug-ins (the sports kernel)
 
 Sports and data sources are plug-ins (ADR-001): separate packages under `app/plugins/`, found through Python entry points when a process starts. The kernel in `app/src/abtal/sports/` defines what they must provide and checks them.
 
-- **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Version 1 is frozen: `contracts/plugins/contract.v1.json` records its surface and a unit test fails if the module drifts from it, so a breaking change has to become version 2. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
+- **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Version 1 is frozen (one additive change since: `parse` may also yield a `FetchTask` to follow a link): `contracts/plugins/contract.v1.json` records its surface and a unit test fails if the module drifts from it, so a breaking change has to become version 2. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
 - **Start-up checks** (`sports/registry.py`): every mode loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
 - **Contract suite** (`app/tests/contract/plugins/`): runs against every installed plug-in plus an example sport and source kept in the tests. Valid and invalid fixtures, every schema version, best-first ordering, a property test (Hypothesis) that ranking ignores input order, the CSV template's example row, and saved source pages parsed without network.
 
@@ -302,6 +304,7 @@ Swimming has 43 disciplines (stroke, distance and course, `100_free_lcm`, relays
 | Source plug-in | Sport | Pages | Rate limit |
 | --- | --- | --- | --- |
 | `source_wikipedia_squash` (`wikipedia_squash`) | squash | Wikipedia's PSA season pages, 2022–23 on: one per season | One request every 5 s |
+| `source_uipm` (`uipm`) | pentathlon | UIPM's past-events list for the window, then each pentathlon event page it links to, 2025 on | One request every 10 s (robots.txt crawl delay) |
 
 To add a plug-in: create `app/plugins/<name>/` with its package, schemas and fixtures, then add its `src/` to `mypy_path`, its package to coverage `source` and import-linter `root_packages` in `app/pyproject.toml`. No core code changes. Every `just` command installs all workspace members (`--all-packages`), so plug-ins are never dependencies of the core.
 
