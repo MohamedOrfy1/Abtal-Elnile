@@ -829,6 +829,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - curation
+      summary: Enter one result by hand; refused with every problem if it breaks the sport's rules
+      operationId: enter_result_curation_v1_staged_results_post
+      security:
+      - keycloak: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntryIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /curation/v1/staged-results/{staged_id}:
     get:
       tags:
@@ -2105,6 +2131,37 @@ components:
       - display_name
       - key
       title: DisciplineOut
+    EntryIn:
+      properties:
+        sport:
+          type: string
+          title: Sport
+          examples:
+          - squash
+        row:
+          additionalProperties:
+            type: string
+          type: object
+          title: Row
+          examples:
+          - athlete_name_en: Nour Samy
+            category: senior_women
+            competition_name_en: National Championships 2026
+            discipline: singles
+            event_date: '2026-10-14'
+            matches_won: '5'
+            placement_round: W
+            rank: '1'
+            source_url: https://egsquash.example/2026/nationals
+      additionalProperties: false
+      type: object
+      required:
+      - sport
+      - row
+      title: EntryIn
+      description: 'One result typed by hand: the sport, and the same fields as a row of its CSV template
+
+        (``/console/templates/{sport}.csv``; API contracts, "CSV import format"), as strings.'
     EventRef:
       properties:
         id:

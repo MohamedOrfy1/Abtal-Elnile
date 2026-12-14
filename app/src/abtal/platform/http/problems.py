@@ -42,12 +42,20 @@ class Problem(BaseModel):
 class ProblemError(Exception):
     """A domain error with its own problem type, e.g. 403 ``self-verification``."""
 
-    def __init__(self, status: int, slug: str, title: str, detail: str | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        slug: str,
+        title: str,
+        detail: str | None = None,
+        errors: list[ValidationIssue] | None = None,
+    ) -> None:
         super().__init__(detail or title)
         self.status = status
         self.type = PROBLEM_TYPE_BASE + slug
         self.title = title
         self.detail = detail
+        self.errors = errors
 
 
 def _phrase(status: int) -> str:
@@ -104,7 +112,9 @@ async def _http_error(request: Request, exc: StarletteHTTPException) -> Response
 
 
 async def _problem_error(request: Request, exc: ProblemError) -> Response:
-    return problem_response(request, exc.status, detail=exc.detail, type_=exc.type, title=exc.title)
+    return problem_response(
+        request, exc.status, detail=exc.detail, errors=exc.errors, type_=exc.type, title=exc.title
+    )
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
