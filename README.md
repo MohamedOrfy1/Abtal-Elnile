@@ -225,12 +225,15 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `POST /approvals` | editor | Same scope: verify and publish every row this editor may, up to 300 per call; never the caller's own entries |
 | `POST /results/{id}/corrections` | editor | `{"rank", "payload", "reason"}` (and optionally a new `source_url`): publishes the corrected result, which supersedes this one; `201` |
 | `POST /results/{id}/retraction` | editor | `{"reason": …}`: withdraws the result for good |
+| `POST /athletes/{id}/merge` | editor | `{"into_athlete_id", "reason"}`: folds this duplicate into the athlete who stays (see below) |
 
 Locally, get a token with the dev client: `curl -d grant_type=password -d client_id=abtal-dev -d username=curator -d password=curator http://localhost:8080/realms/abtal/protocol/openid-connect/token`. The CSV columns are in the API contracts doc; each sport's own columns come from its plug-in's CSV mapping.
 
+Merging athletes (US-13): an editor merges a duplicate into the athlete who stays, saying why, in one transaction. Published results never change, so each of the duplicate's results is republished as the survivor's and supersedes the old one (`result.corrected.v1`, naming both athletes, so rankings, records and search follow). The survivor takes the duplicate's source IDs, every name it is known by, its affiliations that don't clash with the survivor's own, and any detail the survivor lacks (date of birth, governorate, photo, a name in the other language); staged results still under review follow too. The duplicate becomes `merged`, its public address redirects to the survivor (301), and `athlete.merged.v1` is recorded. Two athletes of different genders are refused.
+
 Corrections and retractions (build step 10) work on published results only. A correction is the whole corrected result, rank and payload, checked by the plug-in again and published as a new result whose `supersedes_id` points at the old one; the old one becomes `superseded` and never changes. A retraction keeps its reason on the result. Both are editor-only, audited, and announced as `result.corrected.v1` or `result.retracted.v1`, which the rankings and records consumers already rebuild from.
 
-Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` header and uploaded source files.
+Not built yet: matches and team entries (relays), the `Idempotency-Key` header and uploaded source files.
 
 ### Curator console (`/console`, build step 12)
 

@@ -36,6 +36,7 @@ from abtal.modules.curation.domain import (
     InvalidInputError,
     InvalidTransitionError,
     MatchStatus,
+    MergeOutcome,
     NotAllowedError,
     NotReadyError,
     PublishOutcome,
@@ -94,6 +95,7 @@ __all__ = [
     "InvalidInputError",
     "InvalidTransitionError",
     "MatchStatus",
+    "MergeOutcome",
     "NotAllowedError",
     "NotReadyError",
     "PublishOutcome",
@@ -116,6 +118,7 @@ __all__ = [
     "get_batch",
     "get_staged",
     "list_staged",
+    "merge_athletes",
     "publish",
     "receive_csv",
     "reject",
@@ -895,6 +898,58 @@ def _reason(reason: str, missing: str) -> str:
     if not cleaned:
         raise InvalidInputError("reason", missing)
     return cleaned
+
+
+# ---------------------------------------------------------------- merging athletes
+
+
+async def merge_athletes(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    from_athlete_id: UUID,
+    into_athlete_id: UUID,
+    *,
+    reason: str,
+    principal: Principal,
+) -> MergeOutcome:
+    """An editor folds a duplicate athlete into the one who stays (US-13), in one transaction:
+    the athletes module moves IDs, names and affiliations and marks the duplicate merged
+    (``athlete.merged.v1``); the competitions module republishes the duplicate's results as the
+    survivor's, superseding the old ones (``result.corrected.v1``, so rankings and records
+    rebuild); staged results still under review follow. Audited with the reason."""
+    actor = _require(principal, Role.EDITOR)
+    reason = _reason(reason, "say why these are the same athlete")
+    summary = await athletes.merge_athlete(uow, from_athlete_id, into_athlete_id, actor)
+    results = await competitions.reassign_results(
+        uow, plugins, from_athlete_id, into_athlete_id, actor
+    )
+    staged = await repo.repoint_staged(uow.session, from_athlete_id, into_athlete_id)
+    await _audit(
+        uow,
+        actor=actor,
+        action="athlete.merged",
+        entity_type="athlete",
+        entity_id=from_athlete_id,
+        before={"status": "active"},
+        after={
+            "status": "merged",
+            "merged_into_id": str(into_athlete_id),
+            "reason": reason,
+            "results": [str(r) for r in results],
+            "staged_results": [str(s) for s in staged],
+            "external_ids_moved": summary.external_ids_moved,
+            "affiliations_moved": summary.affiliations_moved,
+            "affiliations_dropped": [str(a) for a in summary.affiliations_dropped],
+        },
+    )
+    logger.info(
+        "curation.athletes_merged",
+        from_athlete_id=str(from_athlete_id),
+        into_athlete_id=str(into_athlete_id),
+        results=len(results),
+        staged=len(staged),
+    )
+    return MergeOutcome(into_athlete_id, len(results), len(staged))
 
 
 # ---------------------------------------------------------------- reading
