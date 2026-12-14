@@ -453,6 +453,22 @@ async def source_groups(session: AsyncSession, filters: StagedFilter) -> list[So
     ]
 
 
+async def repoint_staged(session: AsyncSession, from_id: UUID, into_id: UUID) -> list[UUID]:
+    """Staged results still under review that name the merged athlete now name the survivor."""
+    rows = await session.execute(
+        update(staged_result)
+        .where(
+            staged_result.c.athlete_id == from_id,
+            staged_result.c.review_status.in_(
+                [ReviewStatus.PENDING.value, ReviewStatus.VERIFIED.value]
+            ),
+        )
+        .values(athlete_id=into_id, updated_at=func.now())
+        .returning(staged_result.c.id)
+    )
+    return list(rows.scalars())
+
+
 async def unmatched_with_external_id(
     session: AsyncSession, external_id: str, *, except_id: UUID
 ) -> list[StagedResult]:

@@ -402,6 +402,19 @@ class ApprovalOut(BaseModel):
         )
 
 
+class MergeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    into_athlete_id: UUID = Field(description="The athlete who stays")
+    reason: str = Field(min_length=1, max_length=2000, examples=["same licence, two spellings"])
+
+
+class MergeOut(BaseModel):
+    into_athlete_id: UUID
+    results_moved: int = Field(description="Published results republished as the survivor's")
+    staged_results_moved: int
+
+
 class PerformanceOut(BaseModel):
     value: float
     unit: str = Field(examples=["ms", "placement", "points"])
@@ -672,6 +685,30 @@ async def approve_all(
     with _as_problems():
         outcome = await curation.approve_all(database, plugins, body.to_filter(), principal)
     return ApprovalOut.of(outcome)
+
+
+@router.post(
+    "/athletes/{athlete_id}/merge",
+    summary="Merge this athlete into another, who stays (editors); its address redirects",
+)
+async def merge_athlete(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, athlete_id: UUID, body: MergeIn
+) -> MergeOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            outcome = await curation.merge_athletes(
+                uow,
+                plugins,
+                athlete_id,
+                body.into_athlete_id,
+                reason=body.reason,
+                principal=principal,
+            )
+    return MergeOut(
+        into_athlete_id=outcome.into_athlete_id,
+        results_moved=outcome.results_moved,
+        staged_results_moved=outcome.staged_moved,
+    )
 
 
 @router.post(
