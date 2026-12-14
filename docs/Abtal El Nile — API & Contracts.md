@@ -66,7 +66,7 @@ Used by the HTMX curator console, scripts and integration tests. Editors can do 
 | `POST /curation/v1/results/{id}/corrections` | editor | Publishes a corrected payload or rank as a new result superseding the old one. The body is the whole corrected result (`rank`, `payload`) with a `reason` and, optionally, a new `source_url`; answers `201` with the new result |
 | `POST /curation/v1/results/{id}/retraction` | editor | Retracts a published result with a reason. Only a published result can be corrected or retracted: a superseded one answers `409` (act on its correction) |
 | `POST /curation/v1/athletes/{id}/merge` | editor | Merges this athlete into `into_athlete_id` |
-| `PATCH /curation/v1/athletes/{id}` | curator | Edits names, aliases, photo, affiliations |
+| `PATCH /curation/v1/athletes/{id}` | curator | Edits names (all four together), gender, date of birth, governorate (`null` clears a field; one left out stays) and adds aliases. Photos and affiliations are not editable yet: photos wait for the R2 bucket (step 16) |
 | `GET /curation/v1/audit` | editor | Audit log, filter by `entity_type`, `entity_id`, `actor`, date range |
 
 ## Example payloads

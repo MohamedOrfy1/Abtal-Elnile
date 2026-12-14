@@ -1330,6 +1330,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/athletes/{athlete_id}:
+    patch:
+      tags:
+      - curation
+      summary: Correct an athlete's names or details, or add names they are known by
+      operationId: edit_athlete_curation_v1_athletes__athlete_id__patch
+      security:
+      - keycloak: []
+      parameters:
+      - name: athlete_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Athlete Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AthleteEditIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AffiliationOut:
@@ -1353,6 +1388,27 @@ components:
       - sport
       - since
       title: AffiliationOut
+    AliasIn:
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Name
+          examples:
+          - Moustafa Assal
+        lang:
+          type: string
+          enum:
+          - ar
+          - en
+          title: Lang
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - lang
+      title: AliasIn
     ApprovalFailure:
       properties:
         staged_result_id:
@@ -1400,6 +1456,61 @@ components:
       - failed
       - remaining
       title: ApprovalOut
+    AthleteEditIn:
+      properties:
+        given_name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Given Name Ar
+        family_name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Family Name Ar
+        given_name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Given Name En
+        family_name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Family Name En
+        gender:
+          anyOf:
+          - type: string
+            enum:
+            - m
+            - f
+          - type: 'null'
+          title: Gender
+        birth_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Birth Date
+        governorate:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Governorate
+          examples:
+          - alexandria
+        add_aliases:
+          items:
+            $ref: '#/components/schemas/AliasIn'
+          type: array
+          maxItems: 20
+          title: Add Aliases
+      additionalProperties: false
+      type: object
+      title: AthleteEditIn
+      description: 'The details to change; those left out stay as they are, and ``null`` clears an optional
+
+        one (``birth_date``, ``governorate``). Names change as a set: give all four or none.'
     AthleteInOut:
       properties:
         name_en:
@@ -1436,6 +1547,53 @@ components:
       - club
       - external_id
       title: AthleteInOut
+    AthleteOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        slug:
+          type: string
+          title: Slug
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        gender:
+          type: string
+          title: Gender
+        birth_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Birth Date
+        governorate:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Governorate
+        status:
+          type: string
+          title: Status
+      type: object
+      required:
+      - id
+      - slug
+      - name_ar
+      - name_en
+      - gender
+      - birth_date
+      - governorate
+      - status
+      title: AthleteOut
     AthleteProfile:
       properties:
         name_ar:

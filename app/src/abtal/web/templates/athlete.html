@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% set active = "athletes" %}
+{% block title %}{{ t.pick(athlete.names.full_ar, athlete.names.full_en) }}{% endblock %}
+{% block main %}
+<h1>{{ t.pick(athlete.names.full_ar, athlete.names.full_en) }}</h1>
+<p class="actions">
+  <span class="chip strong">{{ t("athlete.status." ~ athlete.status.value) }}</span>
+  <a href="/athletes/{{ athlete.slug }}">{{ t("athlete.public_page") }}</a>
+  {% if console.is_editor %}<a href="/console/audit?entity_type=athlete&amp;entity_id={{ athlete.id }}">{{ t("audit.history") }}</a>{% endif %}
+</p>
+{% if done %}<div class="notice" role="status">{{ t("done." ~ done) }}</div>{% endif %}
+{% include "_failure.html" %}
+{% if survivor %}
+<div class="panel sunk"><p>{{ t("athlete.merged_into") }} <a href="/console/athletes/{{ survivor.slug }}">{{ t.pick(survivor.names.full_ar, survivor.names.full_en) }}</a></p></div>
+{% else %}
+<div class="columns">
+  <div>
+    <div class="panel">
+      <h2>{{ t("athlete.details") }}</h2>
+      <form class="stack" method="post" action="/console/athletes/{{ athlete.slug }}/edit">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="fields">
+          <label>{{ t("match.given_ar") }}<input type="text" name="given_name_ar" lang="ar" dir="rtl" value="{{ form.given_name_ar if form else athlete.names.given_ar or '' }}"></label>
+          <label>{{ t("match.family_ar") }}<input type="text" name="family_name_ar" lang="ar" dir="rtl" value="{{ form.family_name_ar if form else athlete.names.family_ar or '' }}"></label>
+          <label>{{ t("match.given_en") }}<input type="text" name="given_name_en" lang="en" dir="ltr" value="{{ form.given_name_en if form else athlete.names.given_en or '' }}"></label>
+          <label>{{ t("match.family_en") }}<input type="text" name="family_name_en" lang="en" dir="ltr" value="{{ form.family_name_en if form else athlete.names.family_en or '' }}"></label>
+          <label>{{ t("match.gender") }}
+            <select name="gender" required>
+              {% for g in ("f", "m") %}<option value="{{ g }}"{% if (form.gender if form else athlete.gender.value) == g %} selected{% endif %}>{{ t("gender." ~ g) }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>{{ t("match.birth_date") }}<input type="date" name="birth_date" value="{{ form.birth_date if form else (athlete.birth_date.isoformat() if athlete.birth_date else '') }}"></label>
+          <label>{{ t("athlete.governorate") }}
+            <select name="governorate">
+              <option value="">—</option>
+              {% for g in governorates %}<option value="{{ g }}"{% if (form.governorate if form else athlete.governorate) == g %} selected{% endif %}>{{ g }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        <p class="meta">{{ t("athlete.rename_hint") }}</p>
+        <div><button class="button" type="submit">{{ t("edit.submit") }}</button></div>
+      </form>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>{{ t("athlete.aliases") }}</h2>
+      {% if aliases %}<ul class="plain">{% for name in aliases %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
+      <form class="stack spaced" method="post" action="/console/athletes/{{ athlete.slug }}/alias">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="fields">
+          <label>{{ t("athlete.alias_name") }}<input type="text" name="name" required maxlength="200"></label>
+          <label>{{ t("athlete.alias_lang") }}
+            <select name="lang"><option value="ar">العربية</option><option value="en">English</option></select>
+          </label>
+        </div>
+        <div><button class="button secondary" type="submit">{{ t("athlete.alias_add") }}</button></div>
+      </form>
+    </div>
+    {% if console.is_editor %}
+    <details class="panel sunk">
+      <summary><strong>{{ t("athlete.merge") }}</strong></summary>
+      <p class="meta">{{ t("athlete.merge_hint") }}</p>
+      <form class="stack" method="post" action="/console/athletes/{{ athlete.slug }}/merge">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>{{ t("athlete.merge_into") }}<input type="text" name="into" dir="ltr" required value="{{ form.into or '' }}" placeholder="mostafa-asal"></label>
+        <label>{{ t("review.reason") }}<textarea name="reason" required maxlength="2000">{{ form.reason or '' }}</textarea></label>
+        <div><button class="button secondary" type="submit">{{ t("athlete.merge_submit") }}</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
