@@ -219,6 +219,9 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `POST /staged-results/{id}/verify` | editor | Never the person who uploaded it |
 | `POST /staged-results/{id}/reject` | editor | `{"reason": …}` |
 | `POST /publications` | editor | `{"staged_result_ids": […]}`; the answer lists each one's outcome |
+| `GET /source-athletes` | curator | Pending rows grouped by source athlete; filter by `batch`, `sport` |
+| `POST /source-athletes/matches` | curator | `{batch?, sport?, athlete_external_id?}`: an athlete for every waiting source ID (linked or created), skipping, with the reason, any that could be someone already on the platform |
+| `POST /approvals` | editor | Same scope: verify and publish every row this editor may, up to 300 per call; never the caller's own entries |
 | `POST /results/{id}/corrections` | editor | `{"rank", "payload", "reason"}` (and optionally a new `source_url`): publishes the corrected result, which supersedes this one; `201` |
 | `POST /results/{id}/retraction` | editor | `{"reason": …}`: withdraws the result for good |
 
@@ -230,7 +233,7 @@ Not built yet: matches and team entries (relays), merges, the `Idempotency-Key` 
 
 ### Curator console (`/console`, build step 12)
 
-The same workflow in the browser, Arabic first (right to left) with an English switch: upload a CSV and follow its batch, filter the review queue, open a staged result, confirm a suggested athlete or create one, then (editors) verify, reject with a reason, and publish one result or a selection. Locally, run `just dev` and open <http://localhost:8000/console>; sign in as `curator` / `curator` or `editor` / `editor`.
+The same workflow in the browser, Arabic first (right to left) with an English switch: upload a CSV and follow its batch, filter the review queue, open a staged result, confirm a suggested athlete or create one, then (editors) verify, reject with a reason, and publish one result or a selection. Bulk actions (build step 15d) sit above the queue and act on its batch and sport: curators create athletes from source IDs, and editors approve all, with the same four-eyes, problem and athlete checks as one row, audited per row as `staged_result.verified_in_bulk`. Locally, run `just dev` and open <http://localhost:8000/console>; sign in as `curator` / `curator` or `editor` / `editor`.
 
 - **Sign-in:** the authorization code flow with PKCE through Keycloak's `abtal-web` client. The access token is checked by the same verifier as the API's bearer tokens, and every page requires the `curator` role (editors have it).
 - **Sessions** live in Redis; the browser holds only a random ID in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), and the tokens never reach it. Redis keys hold a hash of the ID. Tokens are refreshed shortly before they expire; when Keycloak refuses a refresh, the curator signs in again. Losing Redis only signs curators out.
