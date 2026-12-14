@@ -226,6 +226,7 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `POST /approvals` | editor | Same scope: verify and publish every row this editor may, up to 300 per call; never the caller's own entries |
 | `POST /results/{id}/corrections` | editor | `{"rank", "payload", "reason"}` (and optionally a new `source_url`): publishes the corrected result, which supersedes this one; `201` |
 | `POST /results/{id}/retraction` | editor | `{"reason": …}`: withdraws the result for good |
+| `PATCH /athletes/{id}` | curator | Correct names (all four together), `gender`, `birth_date`, `governorate` (`null` clears), and `add_aliases`; an old name stays an alias |
 | `POST /athletes/{id}/merge` | editor | `{"into_athlete_id", "reason"}`: folds this duplicate into the athlete who stays (see below) |
 | `GET /audit` | editor | The audit log, newest first: filter by `entity_type`, `entity_id`, `actor`, `since`, `until`; `?limit=` and `?cursor=` |
 
@@ -249,7 +250,7 @@ The same workflow in the browser, Arabic first (right to left) with an English s
 - **Headers:** a strict Content Security Policy (scripts from the app only; HTMX 2.0.4 is vendored, checked against its npm tarball), `no-store` on pages, no framing.
 - **Design:** `docs/design-system.md`: Flag Red, ink and paper, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing moves.
 
-Also in the console: entering one result by hand (**Enter a result**, its form built from the sport's CSV columns, each refused field marked), fixing a pending row (**Fix this row**), and, for editors, correcting or retracting a published result from its staged row (the latest correction is the one acted on). Not built yet in the console: merges, editing athletes, the audit log, and starting an adapter run.
+Also in the console: entering one result by hand (**Enter a result**, its form built from the sport's CSV columns, each refused field marked), fixing a pending row (**Fix this row**), and, for editors, correcting or retracting a published result from its staged row (the latest correction is the one acted on). **Athletes** opens an athlete by their public address: curators correct their names and details and add other names they are known by; editors merge a duplicate into the athlete who stays. Editors also read the **Audit log**, filtered by record or person, and each staged row links to its history. Not built yet in the console: photos, club affiliations and starting an adapter run.
 
 ## Source adapters (ADR-007)
 

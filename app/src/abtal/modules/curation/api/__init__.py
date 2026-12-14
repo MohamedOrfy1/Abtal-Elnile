@@ -899,3 +899,82 @@ async def read_audit(
     ]
     next_cursor = str(entries[-1].id) if len(entries) == limit else None
     return AuditPage(items=items, next_cursor=next_cursor)
+
+
+# ---------------------------------------------------------------- editing athletes
+
+
+class AliasIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200, examples=["Moustafa Assal"])
+    lang: Literal["ar", "en"]
+
+
+class AthleteEditIn(BaseModel):
+    """The details to change; those left out stay as they are, and ``null`` clears an optional
+    one (``birth_date``, ``governorate``). Names change as a set: give all four or none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    given_name_ar: str | None = None
+    family_name_ar: str | None = None
+    given_name_en: str | None = None
+    family_name_en: str | None = None
+    gender: Literal["m", "f"] | None = None
+    birth_date: date | None = None
+    governorate: str | None = Field(default=None, examples=["alexandria"])
+    add_aliases: list[AliasIn] = Field(default_factory=list, max_length=20)
+
+    def to_domain(self) -> athletes.AthleteChanges:
+        given = self.model_fields_set
+        names_given = given & {"given_name_ar", "family_name_ar", "given_name_en", "family_name_en"}
+        return athletes.AthleteChanges(
+            names=athletes.AthleteNames(
+                self.given_name_ar, self.family_name_ar, self.given_name_en, self.family_name_en
+            )
+            if names_given
+            else athletes.KEEP,
+            gender=athletes.AthleteGender(self.gender) if self.gender else athletes.KEEP,
+            birth_date=self.birth_date if "birth_date" in given else athletes.KEEP,
+            governorate=self.governorate if "governorate" in given else athletes.KEEP,
+        )
+
+
+class AthleteOut(BaseModel):
+    id: UUID
+    slug: str
+    name_ar: str | None
+    name_en: str | None
+    gender: str
+    birth_date: date | None
+    governorate: str | None
+    status: str
+
+
+@router.patch(
+    "/athletes/{athlete_id}",
+    summary="Correct an athlete's names or details, or add names they are known by",
+)
+async def edit_athlete(
+    principal: CurrentPrincipal, database: Db, athlete_id: UUID, body: AthleteEditIn
+) -> AthleteOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            found = await curation.edit_athlete(
+                uow,
+                athlete_id,
+                body.to_domain(),
+                aliases=[(a.name, athletes.NameLang(a.lang)) for a in body.add_aliases],
+                principal=principal,
+            )
+    return AthleteOut(
+        id=found.id,
+        slug=found.slug,
+        name_ar=found.names.full_ar,
+        name_en=found.names.full_en,
+        gender=found.gender.value,
+        birth_date=found.birth_date,
+        governorate=found.governorate,
+        status=found.status.value,
+    )

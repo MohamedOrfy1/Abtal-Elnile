@@ -95,7 +95,7 @@
         <h2>{{ t("match.title") }}</h2>
         {% if staged.athlete_id and staged.athlete_id in people %}
         {% set linked = people[staged.athlete_id] %}
-        <p><span class="meta">{{ t("match.current") }}:</span> <strong>{{ t.pick(linked.names.full_ar, linked.names.full_en) }}</strong></p>
+        <p><span class="meta">{{ t("match.current") }}:</span> <a href="/console/athletes/{{ linked.slug }}"><strong>{{ t.pick(linked.names.full_ar, linked.names.full_en) }}</strong></a></p>
         {% endif %}
         {% if pending %}
         <h3>{{ t("match.candidates") }}</h3>
@@ -152,6 +152,7 @@
           {% if staged.rejection_reason %}<dt>{{ t("staged.rejected_because") }}</dt><dd>{{ staged.rejection_reason }}</dd>{% endif %}
         </dl>
         {% if staged.result_id %}<p class="meta">{{ t("staged.published_as", id=staged.result_id) }}</p>{% endif %}
+        {% if console.is_editor %}<p><a href="/console/audit?entity_type=staged_result&amp;entity_id={{ staged.id }}">{{ t("audit.history") }}</a></p>{% endif %}
         {% if console.is_editor %}
           {% if pending %}
           <div class="actions spaced">

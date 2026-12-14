@@ -10,6 +10,8 @@ from uuid import UUID
 
 from abtal.modules.athletes import repository as repo
 from abtal.modules.athletes.domain import (
+    GOVERNORATES,
+    KEEP,
     Affiliation,
     AliasKind,
     Athlete,
@@ -49,6 +51,8 @@ from abtal.platform.unit_of_work import UnitOfWork
 __all__ = [
     "ATHLETE_MERGED",
     "ATHLETE_UPDATED",
+    "GOVERNORATES",
+    "KEEP",
     "Affiliation",
     "AliasKind",
     "Athlete",

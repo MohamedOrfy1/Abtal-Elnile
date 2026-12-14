@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set active = "audit" %}
+{% block title %}{{ t("audit.title") }}{% endblock %}
+{% block main %}
+<h1>{{ t("audit.title") }}</h1>
+<form class="filters" method="get" action="/console/audit">
+  <label>{{ t("audit.entity_type") }}
+    <select name="entity_type">
+      <option value="">{{ t("queue.filter.all") }}</option>
+      {% for kind in ("staged_result", "result", "athlete", "ingestion_batch") %}<option value="{{ kind }}"{% if filters.entity_type == kind %} selected{% endif %}>{{ t("audit.kind." ~ kind) }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t("audit.entity_id") }}<input type="text" name="entity_id" dir="ltr" value="{{ filters.entity_id }}"></label>
+  <label>{{ t("audit.actor") }}<input type="text" name="actor" dir="ltr" value="{{ filters.actor }}"></label>
+  <button class="button secondary" type="submit">{{ t("queue.filter.apply") }}</button>
+</form>
+{% if entries %}
+<div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th scope="col">{{ t("audit.at") }}</th><th scope="col">{{ t("audit.actor") }}</th>
+      <th scope="col">{{ t("audit.action") }}</th><th scope="col">{{ t("audit.record") }}</th>
+      <th scope="col">{{ t("audit.change") }}</th>
+    </tr></thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td class="number">{{ entry.at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td class="ltr"><code>{{ entry.actor.id }}</code></td>
+        <td class="ltr"><code>{{ entry.action }}</code></td>
+        <td class="ltr">{% if entry.entity_type == "staged_result" %}<a href="/console/staged/{{ entry.entity_id }}">{{ entry.entity_type }}</a>{% else %}{{ entry.entity_type }}{% endif %}
+          <div class="meta">{{ entry.entity_id }}</div></td>
+        <td class="ltr" lang="en"><details><summary>{{ t("audit.show") }}</summary>
+          <pre>{{ {"before": entry.before, "after": entry.after} | tojson(indent=2) }}</pre></details></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if next_query %}<nav class="pager"><a class="button secondary" href="/console/audit?{{ next_query }}">{{ t("audit.older") }}</a></nav>{% endif %}
+{% else %}
+<div class="panel sunk"><p>{{ t("queue.empty") }}</p></div>
+{% endif %}
+{% endblock %}

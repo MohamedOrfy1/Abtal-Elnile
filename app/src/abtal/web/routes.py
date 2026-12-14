@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import UUID
 
 import structlog
@@ -763,3 +763,176 @@ def _field_of(pointer: str) -> str:
     """The form field a problem's pointer names: "/payload/fencing/points" -> "fencing.points"."""
     parts = pointer.strip("/").split("/")
     return ".".join(parts[1:]) if parts[0] == "payload" else parts[0]
+
+
+# ---------------------------------------------------------------- athletes and the audit log
+
+
+async def _athlete_page(
+    console: Console,
+    slug: str,
+    *,
+    done: str | None = None,
+    failure: ActionFailedError | None = None,
+    form: Mapping[str, str] | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                athlete = await athletes.get_athlete_by_slug(uow, slug)
+                survivor = (
+                    await athletes.get_athlete(uow, athlete.merged_into_id)
+                    if athlete.merged_into_id
+                    else None
+                )
+                aliases = await athletes.alias_names(uow, athlete.id)
+    except ActionFailedError as missing:
+        return console.render("message.html", status_code=missing.status_code, failure=missing)
+    return console.render(
+        "athlete.html",
+        status_code=status_code,
+        athlete=athlete,
+        survivor=survivor,
+        aliases=aliases,
+        governorates=sorted(athletes.GOVERNORATES),
+        done=done,
+        failure=failure,
+        form=form or {},
+    )
+
+
+@router.get("/athletes")
+async def find_athlete(console: CurrentConsole, slug: str = "") -> Response:
+    """Open an athlete by the slug in their public address (/athletes/<slug>)."""
+    slug = slug.strip().rstrip("/").rsplit("/", 1)[-1]
+    if slug:
+        return RedirectResponse(f"/console/athletes/{quote(slug)}", status_code=303)
+    return console.render("athlete_find.html")
+
+
+@router.get("/athletes/{slug}")
+async def athlete_page(console: CurrentConsole, slug: str, done: str | None = None) -> HTMLResponse:
+    allowed = {"edited", "alias_added", "merged"}
+    return await _athlete_page(console, slug, done=done if done in allowed else None)
+
+
+async def _after_athlete_action(
+    console: Console,
+    slug: str,
+    done: str,
+    failure: ActionFailedError | None,
+    form: Mapping[str, str],
+) -> Response:
+    if failure is not None:
+        return await _athlete_page(
+            console, slug, failure=failure, form=form, status_code=failure.status_code
+        )
+    return RedirectResponse(f"/console/athletes/{quote(slug)}?done={done}", status_code=303)
+
+
+@router.post("/athletes/{slug}/edit")
+async def edit_athlete(console: CurrentConsole, slug: str) -> Response:
+    form = await _form(console)
+    failure = None
+    try:
+        names = athletes.AthleteNames(
+            form.get("given_name_ar") or None,
+            form.get("family_name_ar") or None,
+            form.get("given_name_en") or None,
+            form.get("family_name_en") or None,
+        )
+        changes = athletes.AthleteChanges(
+            names=names,
+            gender=athletes.AthleteGender(form.get("gender", "")),
+            birth_date=date.fromisoformat(form["birth_date"]) if form.get("birth_date") else None,
+            governorate=form.get("governorate") or None,
+        )
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                found = await athletes.get_athlete_by_slug(uow, slug)
+                await curation.edit_athlete(uow, found.id, changes, principal=console.principal)
+    except ValueError as exc:
+        failure = ActionFailedError(422, "invalid-athlete", str(exc))
+    except ActionFailedError as exc:
+        failure = exc
+    return await _after_athlete_action(console, slug, "edited", failure, form)
+
+
+@router.post("/athletes/{slug}/alias")
+async def add_alias(console: CurrentConsole, slug: str) -> Response:
+    form = await _form(console)
+    failure = None
+    try:
+        lang = athletes.NameLang(form.get("lang", ""))
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                found = await athletes.get_athlete_by_slug(uow, slug)
+                await curation.edit_athlete(
+                    uow,
+                    found.id,
+                    athletes.AthleteChanges(),
+                    aliases=[(form.get("name", ""), lang)],
+                    principal=console.principal,
+                )
+    except ValueError as exc:
+        failure = ActionFailedError(422, "invalid-input", str(exc))
+    except ActionFailedError as exc:
+        failure = exc
+    return await _after_athlete_action(console, slug, "alias_added", failure, form)
+
+
+@router.post("/athletes/{slug}/merge")
+async def merge_athlete(console: CurrentConsole, slug: str) -> Response:
+    form = await _form(console)
+    failure = None
+    into = form.get("into", "").strip().rstrip("/").rsplit("/", 1)[-1]
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                duplicate = await athletes.get_athlete_by_slug(uow, slug)
+                survivor = await athletes.get_athlete_by_slug(uow, into)
+                await curation.merge_athletes(
+                    uow,
+                    console.plugins,
+                    duplicate.id,
+                    survivor.id,
+                    reason=form.get("reason", ""),
+                    principal=console.principal,
+                )
+    except ActionFailedError as exc:
+        failure = exc
+    if failure is None:
+        return RedirectResponse(f"/console/athletes/{quote(into)}?done=merged", status_code=303)
+    return await _after_athlete_action(console, slug, "merged", failure, form)
+
+
+AUDIT_PAGE = 50
+
+
+@router.get("/audit")
+async def audit_page(
+    *,
+    console: CurrentConsole,
+    entity_type: str = "",
+    entity_id: str = "",
+    actor: str = "",
+    cursor: str = "",
+) -> HTMLResponse:
+    filters = curation.AuditFilter(entity_type or None, entity_id or None, actor or None)
+    before = int(cursor) if cursor.isdigit() else None
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                entries = await curation.read_audit(
+                    uow, filters, console.principal, limit=AUDIT_PAGE, before=before
+                )
+    except ActionFailedError as failure:
+        return console.render("message.html", status_code=failure.status_code, failure=failure)
+    query = {"entity_type": entity_type, "entity_id": entity_id, "actor": actor}
+    following = (
+        urlencode({**{k: v for k, v in query.items() if v}, "cursor": entries[-1].id})
+        if len(entries) == AUDIT_PAGE
+        else None
+    )
+    return console.render("audit.html", entries=entries, filters=query, next_query=following)
