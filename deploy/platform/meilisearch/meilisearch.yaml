@@ -1,0 +1,56 @@
+# Meilisearch (ADR-006) in production mode: the master key comes from the sealed secret
+# data/meilisearch (MEILI_MASTER_KEY). The index can always be rebuilt with `abtal reindex`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: meilisearch
+  namespace: data
+spec:
+  selector: { app: meilisearch }
+  ports:
+    - { name: http, port: 7700 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: meilisearch
+  namespace: data
+spec:
+  serviceName: meilisearch
+  replicas: 1
+  selector:
+    matchLabels: { app: meilisearch }
+  template:
+    metadata:
+      labels: { app: meilisearch }
+    spec:
+      containers:
+        - name: meilisearch
+          image: getmeili/meilisearch:v1.60.0
+          env:
+            - { name: MEILI_ENV, value: production }
+            - { name: MEILI_NO_ANALYTICS, value: "true" }
+            - { name: MEILI_DB_PATH, value: /meili_data/data.ms }
+          envFrom:
+            - secretRef: { name: meilisearch }
+          ports:
+            - { name: http, containerPort: 7700 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: data, mountPath: /meili_data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 2Gi }

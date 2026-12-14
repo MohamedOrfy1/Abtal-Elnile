@@ -121,6 +121,27 @@ jobs:
           import asyncpg, selectolax, pydantic_core
           print("arm64 image loads every plug-in")'
 
+  manifests:
+    name: Kubernetes manifests (kustomize, kubeconform)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      - name: Install kubeconform (checksum-verified)
+        run: |
+          curl --fail --silent --show-error --location --output kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum --check
+          tar -xzf kubeconform.tar.gz kubeconform && sudo mv kubeconform /usr/local/bin/
+      - run: just manifests
+      - run: shellcheck deploy/secrets/seal.sh
+
   e2e:
     name: End-to-end (compose stack)
     runs-on: ubuntu-24.04

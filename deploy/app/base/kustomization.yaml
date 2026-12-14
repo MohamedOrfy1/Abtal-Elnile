@@ -1,0 +1,25 @@
+# The app: one image, several run modes (api, worker, relay, adapter, migrate). The overlay sets
+# the image tag, the domain and anything environment-specific.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: abtal
+resources:
+  - api.yaml
+  - worker.yaml
+  - relay.yaml
+  - migrate.yaml
+  - adapters.yaml
+images:
+  - name: abtal
+    newName: ghcr.io/mohamedorfy1/abtal
+configMapGenerator:
+  - name: abtal-config
+    literals:
+      - ABTAL_ENVIRONMENT=production
+      - ABTAL_LOG_FORMAT=json
+      - ABTAL_HTTP_PORT=8000
+      - ABTAL_REDIS_URL=redis://redis.data.svc:6379/0
+      - ABTAL_MEILI_URL=http://meilisearch.data.svc:7700
+      - ABTAL_OIDC_JWKS_URL=http://keycloak.auth.svc:8080/realms/abtal/protocol/openid-connect/certs
+      - ABTAL_DOCUMENT_STORE_DIR=/data/documents
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability.svc:4318

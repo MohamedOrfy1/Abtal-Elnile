@@ -1,0 +1,55 @@
+# Our own manifests, each folder of deploy/ as one Application.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: secrets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    targetRevision: main
+    path: deploy/secrets
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    targetRevision: main
+    path: deploy/platform
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: abtal
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    targetRevision: main
+    path: deploy/app/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: abtal
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

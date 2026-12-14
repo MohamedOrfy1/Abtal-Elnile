@@ -1,0 +1,105 @@
+# Source adapters as CronJobs (ADR-007), weekly and off-peak, one at a time per source. Pages
+# they fetch are kept on the documents volume as provenance until the document store moves to the
+# offsite bucket.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: documents
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 5Gi }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: adapter-wikipedia-squash
+spec:
+  schedule: "0 3 * * 1"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0  # the runner retries pages itself; a failed run alerts and waits a week
+      activeDeadlineSeconds: 5400
+      template:
+        spec:
+          restartPolicy: Never
+          imagePullSecrets:
+            - name: ghcr-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: abtal
+              image: abtal
+              args: ["adapter", "wikipedia_squash"]
+              envFrom:
+                - configMapRef: { name: abtal-config }
+                - secretRef: { name: abtal-app }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 200m, memory: 256Mi }
+                limits: { memory: 512Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: documents, mountPath: /data/documents }
+          volumes:
+            - { name: tmp, emptyDir: {} }
+            - name: documents
+              persistentVolumeClaim: { claimName: documents }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: adapter-uipm
+spec:
+  schedule: "0 3 * * 2"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0  # the runner retries pages itself; a failed run alerts and waits a week
+      activeDeadlineSeconds: 5400
+      template:
+        spec:
+          restartPolicy: Never
+          imagePullSecrets:
+            - name: ghcr-pull
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: abtal
+              image: abtal
+              args: ["adapter", "uipm"]
+              envFrom:
+                - configMapRef: { name: abtal-config }
+                - secretRef: { name: abtal-app }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 200m, memory: 256Mi }
+                limits: { memory: 512Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: documents, mountPath: /data/documents }
+          volumes:
+            - { name: tmp, emptyDir: {} }
+            - name: documents
+              persistentVolumeClaim: { claimName: documents }
