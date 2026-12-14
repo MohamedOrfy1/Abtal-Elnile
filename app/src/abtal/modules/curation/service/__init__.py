@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +25,8 @@ from abtal.modules.curation.domain import (
     POSSIBLE_MATCH,
     ApprovalOutcome,
     AthleteFields,
+    AuditEntry,
+    AuditFilter,
     Batch,
     BatchKind,
     BatchNotFoundError,
@@ -35,6 +38,7 @@ from abtal.modules.curation.domain import (
     InvalidInputError,
     InvalidTransitionError,
     MatchStatus,
+    MergeOutcome,
     NotAllowedError,
     NotReadyError,
     PublishOutcome,
@@ -45,11 +49,13 @@ from abtal.modules.curation.domain import (
     SkipReason,
     SourceGroup,
     SourceRun,
+    StagedEdit,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
     adapter_subject,
     approval_skip_reason,
+    check_can_edit,
     check_can_match,
     check_can_publish,
     check_can_reject,
@@ -58,6 +64,7 @@ from abtal.modules.curation.domain import (
     csv_template,
     draft_rows,
     draft_source_item,
+    edited,
     external_key,
     match_score,
     read_csv,
@@ -80,6 +87,8 @@ __all__ = [
     "MAX_PUBLICATION",
     "ApprovalOutcome",
     "AthleteFields",
+    "AuditEntry",
+    "AuditFilter",
     "Batch",
     "BatchKind",
     "BatchNotFoundError",
@@ -90,6 +99,7 @@ __all__ = [
     "InvalidInputError",
     "InvalidTransitionError",
     "MatchStatus",
+    "MergeOutcome",
     "NotAllowedError",
     "NotReadyError",
     "PublishOutcome",
@@ -99,6 +109,7 @@ __all__ = [
     "SkippedRow",
     "SourceGroup",
     "SourceRun",
+    "StagedEdit",
     "StagedFilter",
     "StagedResult",
     "StagedResultNotFoundError",
@@ -107,10 +118,13 @@ __all__ = [
     "correct_result",
     "create_athlete_for",
     "create_athletes_from_source_ids",
+    "edit_staged",
     "get_batch",
     "get_staged",
     "list_staged",
+    "merge_athletes",
     "publish",
+    "read_audit",
     "receive_csv",
     "reject",
     "retract_result",
@@ -483,6 +497,44 @@ async def create_athlete_for(
     return saved
 
 
+async def edit_staged(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    staged_id: UUID,
+    edit: StagedEdit,
+    principal: Principal,
+) -> StagedResult:
+    """A curator fixes a pending row before review (US-11): the fields given change, the row's
+    problems are found again, and the curator joins its editors, so they can't verify it."""
+    actor = _require(principal, Role.CURATOR)
+    staged = await _locked(uow, staged_id)
+    check_can_edit(staged)
+    updated = edited(staged, edit, plugins.sport(staged.sport_key), principal.subject)
+    await repo.save_details(uow.session, updated)
+    changed = edit.changes()
+    await _audit(
+        uow,
+        actor=actor,
+        action="staged_result.edited",
+        entity_type="staged_result",
+        entity_id=staged.id,
+        before={name: _jsonable(getattr(staged, name)) for name in changed},
+        after={
+            **{name: _jsonable(value) for name, value in changed.items()},
+            "problems": len(updated.validation_errors),
+        },
+    )
+    return updated
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, StrEnum):
+        return value.value
+    return value
+
+
 async def verify(uow: UnitOfWork, staged_id: UUID, principal: Principal) -> StagedResult:
     """A second person checked the row against its source: it may be published."""
     actor = _require(principal, Role.EDITOR)
@@ -853,6 +905,58 @@ def _reason(reason: str, missing: str) -> str:
     return cleaned
 
 
+# ---------------------------------------------------------------- merging athletes
+
+
+async def merge_athletes(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    from_athlete_id: UUID,
+    into_athlete_id: UUID,
+    *,
+    reason: str,
+    principal: Principal,
+) -> MergeOutcome:
+    """An editor folds a duplicate athlete into the one who stays (US-13), in one transaction:
+    the athletes module moves IDs, names and affiliations and marks the duplicate merged
+    (``athlete.merged.v1``); the competitions module republishes the duplicate's results as the
+    survivor's, superseding the old ones (``result.corrected.v1``, so rankings and records
+    rebuild); staged results still under review follow. Audited with the reason."""
+    actor = _require(principal, Role.EDITOR)
+    reason = _reason(reason, "say why these are the same athlete")
+    summary = await athletes.merge_athlete(uow, from_athlete_id, into_athlete_id, actor)
+    results = await competitions.reassign_results(
+        uow, plugins, from_athlete_id, into_athlete_id, actor
+    )
+    staged = await repo.repoint_staged(uow.session, from_athlete_id, into_athlete_id)
+    await _audit(
+        uow,
+        actor=actor,
+        action="athlete.merged",
+        entity_type="athlete",
+        entity_id=from_athlete_id,
+        before={"status": "active"},
+        after={
+            "status": "merged",
+            "merged_into_id": str(into_athlete_id),
+            "reason": reason,
+            "results": [str(r) for r in results],
+            "staged_results": [str(s) for s in staged],
+            "external_ids_moved": summary.external_ids_moved,
+            "affiliations_moved": summary.affiliations_moved,
+            "affiliations_dropped": [str(a) for a in summary.affiliations_dropped],
+        },
+    )
+    logger.info(
+        "curation.athletes_merged",
+        from_athlete_id=str(from_athlete_id),
+        into_athlete_id=str(into_athlete_id),
+        results=len(results),
+        staged=len(staged),
+    )
+    return MergeOutcome(into_athlete_id, len(results), len(staged))
+
+
 # ---------------------------------------------------------------- reading
 
 
@@ -995,3 +1099,22 @@ async def _audit(
         before=before,
         after=after,
     )
+
+
+# ---------------------------------------------------------------- the audit log (US-14)
+
+
+async def read_audit(
+    uow: UnitOfWork,
+    filters: AuditFilter,
+    principal: Principal,
+    *,
+    limit: int,
+    before: int | None = None,
+) -> list[AuditEntry]:
+    """Every recorded change, newest first (FR-16): who did what to which record, before and
+    after. Editors only: it names curators and shows rejected and unpublished rows."""
+    _require(principal, Role.EDITOR)
+    if filters.since and filters.until and filters.since >= filters.until:
+        raise InvalidInputError("since", "must be before until")
+    return await repo.list_audit(uow.session, filters, limit=limit, before=before)

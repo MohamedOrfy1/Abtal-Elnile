@@ -858,6 +858,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - curation
+      summary: Fix a pending staged result's event or result fields; its problems are found again
+      operationId: edit_staged_result_curation_v1_staged_results__staged_id__patch
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StagedEditIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /curation/v1/staged-results/{staged_id}/match:
     post:
       tags:
@@ -1081,6 +1115,41 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - keycloak: []
+  /curation/v1/athletes/{athlete_id}/merge:
+    post:
+      tags:
+      - curation
+      summary: Merge this athlete into another, who stays (editors); its address redirects
+      operationId: merge_athlete_curation_v1_athletes__athlete_id__merge_post
+      security:
+      - keycloak: []
+      parameters:
+      - name: athlete_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Athlete Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /curation/v1/results/{result_id}/corrections:
     post:
       tags:
@@ -1145,6 +1214,90 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/abtal__modules__curation__api__ResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/audit:
+    get:
+      tags:
+      - curation
+      summary: The audit log, newest first (editors)
+      operationId: read_audit_curation_v1_audit_get
+      security:
+      - keycloak: []
+      parameters:
+      - name: entity_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entity Type
+      - name: entity_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entity Id
+      - name: actor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: An actor's id
+          title: Actor
+        description: An actor's id
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Since
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Until
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
         '422':
           description: Validation Error
           content:
@@ -1452,6 +1605,72 @@ components:
       - gender
       - sports
       title: AthleteSummary
+    AuditEntryOut:
+      properties:
+        id:
+          type: integer
+          title: Id
+        at:
+          type: string
+          format: date-time
+          title: At
+        actor:
+          additionalProperties: true
+          type: object
+          title: Actor
+          description: '{type, id, role}'
+        action:
+          type: string
+          title: Action
+          examples:
+          - staged_result.verified
+        entity_type:
+          type: string
+          title: Entity Type
+        entity_id:
+          type: string
+          title: Entity Id
+        before:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Before
+        after:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: After
+      type: object
+      required:
+      - id
+      - at
+      - actor
+      - action
+      - entity_type
+      - entity_id
+      - before
+      - after
+      title: AuditEntryOut
+    AuditPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AuditEntryOut'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: Pass as ?cursor= for older entries; null at the end
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: AuditPage
     BatchOut:
       properties:
         id:
@@ -1716,6 +1935,14 @@ components:
       - city
       - events
       title: CompetitionDetail
+    CompetitionLevel:
+      type: string
+      enum:
+      - local
+      - national
+      - continental
+      - world
+      title: CompetitionLevel
     CompetitionOut:
       properties:
         name_ar:
@@ -1922,6 +2149,14 @@ components:
       - competition
       - items
       title: EventResults
+    EventRound:
+      type: string
+      enum:
+      - heat
+      - semi
+      - final
+      - draw
+      title: EventRound
     HTTPValidationError:
       properties:
         detail:
@@ -1984,6 +2219,45 @@ components:
       - confirmed
       - new
       title: MatchStatus
+    MergeIn:
+      properties:
+        into_athlete_id:
+          type: string
+          format: uuid
+          title: Into Athlete Id
+          description: The athlete who stays
+        reason:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Reason
+          examples:
+          - same licence, two spellings
+      additionalProperties: false
+      type: object
+      required:
+      - into_athlete_id
+      - reason
+      title: MergeIn
+    MergeOut:
+      properties:
+        into_athlete_id:
+          type: string
+          format: uuid
+          title: Into Athlete Id
+        results_moved:
+          type: integer
+          title: Results Moved
+          description: Published results republished as the survivor's
+        staged_results_moved:
+          type: integer
+          title: Staged Results Moved
+      type: object
+      required:
+      - into_athlete_id
+      - results_moved
+      - staged_results_moved
+      title: MergeOut
     Named:
       properties:
         name_ar:
@@ -2508,6 +2782,70 @@ components:
       - schema_versions
       - has_matches
       title: SportOut
+    StagedEditIn:
+      properties:
+        source_url:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Source Url
+        competition_name_en:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          title: Competition Name En
+        competition_name_ar:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          title: Competition Name Ar
+        competition_level:
+          anyOf:
+          - $ref: '#/components/schemas/CompetitionLevel'
+          - type: 'null'
+        event_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Event Date
+        discipline:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Discipline
+          examples:
+          - singles
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+          examples:
+          - senior_women
+        round:
+          anyOf:
+          - $ref: '#/components/schemas/EventRound'
+          - type: 'null'
+        rank:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Rank
+        payload:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Payload
+      additionalProperties: false
+      type: object
+      title: StagedEditIn
+      description: The fields to fix; those left out stay as they are. The athlete is changed by matching.
     StagedResultOut:
       properties:
         id:
@@ -2604,6 +2942,12 @@ components:
         entered_by:
           type: string
           title: Entered By
+        edited_by:
+          items:
+            type: string
+          type: array
+          title: Edited By
+          description: 'Who changed it before review: none may verify it'
         verified_by:
           anyOf:
           - type: string
@@ -2645,6 +2989,7 @@ components:
       - candidates
       - review_status
       - entered_by
+      - edited_by
       - verified_by
       - rejection_reason
       - result_id
