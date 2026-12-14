@@ -1,0 +1,106 @@
+name: Release image
+
+# After CI passes on main: build the image for arm64 (the Oracle Cloud server, ADR-012) and amd64,
+# push it to GitHub Container Registry, scan it, smoke-test the arm64 build, and only then tag it
+# `main`. The server never builds (ADR-008); Argo CD deploys a tag recorded in Git.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build, scan and publish (arm64 + amd64)
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Name the image
+        id: name
+        # GHCR names are lower case; the owner's login may not be.
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "image=ghcr.io/${owner}/abtal" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${SOURCE_SHA:0:12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (by commit)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: ${{ steps.name.outputs.image }}:${{ steps.name.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SOURCE_SHA }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan for vulnerabilities with a fix (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Smoke-test the arm64 image (as the server runs it)
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker run --rm --platform linux/arm64 --entrypoint uname "$IMAGE" -m | grep -qx aarch64
+          docker run --rm --platform linux/arm64 --entrypoint python "$IMAGE" -c '
+          from abtal.sports.registry import load_registry
+          r = load_registry()
+          assert sorted(r.sports) == ["fencing", "pentathlon", "squash", "swimming"], r.sports
+          assert sorted(r.sources) == ["uipm", "wikipedia_squash"], r.sources
+          import asyncpg, selectolax, pydantic_core  # the compiled dependencies
+          print("arm64 image loads every plug-in")'
+          docker run --rm --platform linux/arm64 "$IMAGE" --help > /dev/null
+      - name: Tag it main
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          TAG: ${{ steps.name.outputs.tag }}
+        run: docker buildx imagetools create --tag "$IMAGE:main" "$IMAGE:$TAG"
+      - name: Summary
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          TAG: ${{ steps.name.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Published $IMAGE:$TAG"
+            echo "- digest: \`$DIGEST\` (also tagged \`main\`)"
+            echo "- platforms: linux/arm64, linux/amd64; SBOM and provenance attached"
+          } >> "$GITHUB_STEP_SUMMARY"

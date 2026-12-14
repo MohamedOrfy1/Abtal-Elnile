@@ -110,6 +110,8 @@ just image                      # build the image
 just image-check                # build it and run every mode against the local stack
 ```
 
+Releases: when CI passes on `main`, `.github/workflows/release.yml` builds the image for `linux/arm64` (production is an Arm server, ADR-012) and `linux/amd64`, pushes `ghcr.io/<owner>/abtal:sha-<commit>` with an SBOM and provenance, fails on fixable high or critical vulnerabilities (Trivy), checks that the arm64 build loads every plug-in, and only then tags it `main`. Pull requests also build the arm64 image (CI job "Container image (arm64)"), so an Arm-only breakage is caught before merge.
+
 ### Events: outbox, relay, consumers (ADR-005)
 
 ```text
