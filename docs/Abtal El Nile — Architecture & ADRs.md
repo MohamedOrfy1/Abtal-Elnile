@@ -18,7 +18,7 @@ Public pages and the API read only the read models, so they stay fast and keep w
 
 ## ADR index
 
-All 11 ADRs are accepted; ADR-008 and ADR-010 are sized for the home server.
+Twelve ADRs. ADR-012 (December 2026) replaced the host in ADR-008: the home laptop became unavailable, so production runs on an Oracle Cloud Always Free Arm VM. Everything else in ADR-008 stands.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
@@ -29,10 +29,11 @@ All 11 ADRs are accepted; ADR-008 and ADR-010 are sized for the home server.
 | ADR-005 | Transactional outbox, relayed to RabbitMQ, consumed by idempotent workers | Accepted |
 | ADR-006 | Meilisearch for bilingual athlete search, with our own Arabic name normalization | Accepted |
 | ADR-007 | Source adapters run as Kubernetes CronJobs and feed the review queue | Accepted |
-| ADR-008 | Single-node k3s on a home laptop behind Cloudflare Tunnel, set up by Ansible and Terraform, deployed by Argo CD | Accepted |
+| ADR-008 | Single-node k3s on a home laptop behind Cloudflare Tunnel, set up by Ansible and Terraform, deployed by Argo CD | Accepted; host superseded by ADR-012 |
 | ADR-009 | Postgres run by CloudNativePG, with WAL backups to Cloudflare R2 | Accepted |
 | ADR-010 | Curator sign-in through Keycloak (OIDC, roles, MFA) | Accepted |
 | ADR-011 | OpenTelemetry for traces, metrics and logs, sent to Grafana Cloud's free tier | Accepted |
+| ADR-012 | Production on an Oracle Cloud Always Free Arm VM (4 OCPUs, 24 GB) in place of the laptop; images built for arm64 and amd64 | Accepted |
 
 ## Application ADRs
 
@@ -132,6 +133,8 @@ Events are versioned JSON with a schema in the repo (`result.published.v1`, `res
 
 ### ADR-008: Single-node k3s on a home server
 
+> **Status.** Accepted. Its choice of host, the laptop, is superseded by ADR-012; the rest (single-node k3s, Traefik, Cloudflare Tunnel, Ansible and Terraform, Argo CD, images from CI) stands. Kept as written for the record.
+
 **Context.** The server is the developer's old laptop: Ryzen 5 3500U (4 cores, 8 threads), 8 GB RAM, 512 GB SSD, on a home internet connection. Home connections usually have no static public IP, may sit behind carrier-grade NAT, and are hit by power and internet cuts.
 
 **Decision.**
@@ -185,7 +188,7 @@ Memory budget (estimates, to be measured in week 4):
 
 **Decision.** Keycloak as the identity provider: OIDC authorization code flow with PKCE, realm roles `curator` and `editor`, and TOTP required for editors. The app validates tokens and maps roles to permissions.
 
-**Fit.** Keycloak needs about 0.8 GB, which fits in the server's memory budget (ADR-008). The fallback, built-in auth with argon2 and TOTP behind the same permission layer, stays documented in case memory runs short.
+**Fit.** Keycloak needs about 0.8 GB, which fits in the server's memory budget (ADR-008, and with room to spare on ADR-012's 24 GB). The fallback, built-in auth with argon2 and TOTP behind the same permission layer, stays documented in case memory runs short.
 
 **Consequences.** Standards-based auth that a reviewer will recognize. The app never stores curator passwords in the Keycloak setup.
 
@@ -198,3 +201,36 @@ Memory budget (estimates, to be measured in week 4):
 **Alternatives considered.** The self-hosted Grafana stack (full control, but too heavy for this cluster).
 
 **Consequences.** End-to-end traces across the queue, at no cost. Because it's OpenTelemetry, moving to a self-hosted backend later only changes the Collector's config.
+
+### ADR-012: Production on an Oracle Cloud Always Free Arm VM
+
+**Status.** Accepted, December 2026. Supersedes ADR-008's choice of host.
+
+**Context.** The home laptop ADR-008 was sized for is no longer available. The project still needs a public deployment at little or no cost, and keeping the rest of ADR-008 (single-node k3s, Cloudflare Tunnel, Ansible and Terraform, Argo CD) keeps the platform story the project is built to show. Options weighed: Oracle Cloud Always Free, a small paid VPS, managed platforms, managed Kubernetes on sign-up credits, and no public deployment.
+
+**Decision.**
+
+- Production runs on one **Oracle Cloud Infrastructure (OCI) Always Free** VM: shape `VM.Standard.A1.Flex` (Ampere, arm64) with 4 OCPUs and 24 GB RAM (the whole Always Free Arm allowance) and a boot volume within the free block storage, Ubuntu Server 24.04 LTS for aarch64, in the account's home region (chosen at sign-up; it can't be changed later, so pick one near Egypt with Arm capacity).
+- **Unchanged from ADR-008:** single-node k3s with Traefik; public traffic only through Cloudflare Tunnel (no HTTP ports open, TLS at Cloudflare); Argo CD syncs `deploy/` from Git; CI builds, scans (Trivy) and pushes images to GitHub Container Registry, and the server never builds; Ansible sets up the OS and k3s; CloudNativePG backs up to R2 (ADR-009).
+- **Network:** a VCN with one public subnet. Its security list allows only SSH, and only from the administrator's address (a Terraform variable); UFW on the host repeats the rule. Nothing else is open, since the tunnel connects outward.
+- **Terraform gains the OCI provider** and now creates the server too: VCN, subnet, security list, instance and SSH key, beside the Cloudflare, R2 and Grafana Cloud resources it already managed. Its state is kept in an R2 bucket (S3 backend), not on a laptop.
+- **Images are multi-arch** (`linux/arm64` and `linux/amd64`) from one Dockerfile with `docker buildx`, so the same tag runs on the server and on x86 or Apple development machines. CI's image check runs on arm64 too.
+- **Memory:** the ADR-008 budget (about 5.4 GB) now sits in 24 GB. Requests and limits stay small and honest, measured rather than padded, which keeps the load and chaos numbers meaningful; the headroom absorbs spikes, a second API replica under load, and a staging namespace if one is ever wanted.
+
+**Alternatives considered.**
+
+- A small paid VPS (Hetzner, about €4–8 a month): reliable and no capacity lottery, but a bill. It is the fallback, and the same Terraform and Ansible shape moves there by swapping the provider module.
+- Managed platforms (Fly.io or Render, Neon, CloudAMQP, Meilisearch Cloud): least to operate, but they drop the Kubernetes, Argo CD and Terraform story and would replace ADR-007's CronJobs and ADR-009's operator.
+- Managed Kubernetes on sign-up credits: real managed Kubernetes, but the credits expire within months.
+- No public deployment (k3d plus a recorded demo): free, but no live URL.
+
+**Consequences.**
+
+- Infrastructure still costs almost nothing: a domain name and free tiers. Oracle asks for a payment card at sign-up for verification.
+- Three times the memory of the laptop, and data-centre power and networking instead of a home connection: the 99% availability target becomes easier to meet, and the home-network failure modes (power cuts, carrier-grade NAT, lid and battery care) go away.
+- **Capacity:** free Arm capacity is often exhausted in busy regions, so creating the VM may need retries. Terraform makes retrying cheap.
+- **Reclamation:** Oracle may reclaim Always Free instances it judges idle (its published rule, at the time of writing, looks at CPU, network and, for Arm shapes, memory use staying low for a week). A running platform using about 5 GB of 24 is above that line, and monitoring watches it. Converting the account to Pay As You Go removes idle reclamation while Always Free resources stay free; that is the owner's choice, with a budget alert if taken.
+- **Arm:** every image must exist for arm64. Our own is built for both; the third-party images (Postgres via CloudNativePG, RabbitMQ, Redis, Meilisearch, Keycloak, cloudflared, Argo CD, the OpenTelemetry Collector) publish arm64 builds, which the first deployment confirms.
+- **One vendor, one VM, one disk:** a lost VM is recovered as ADR-008 planned for the laptop: rebuild with Terraform and Ansible, restore Postgres from R2. If Oracle becomes unusable, the same steps target the VPS fallback.
+- Load tests report two numbers, as before: through Cloudflare from outside (a CI runner or another machine), and the app's own, from k6 run on the VM against the in-cluster service. The "home network" number is gone.
+
