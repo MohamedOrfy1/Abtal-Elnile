@@ -190,7 +190,7 @@ Each rule names where it is enforced. Rules in the database hold even if a servi
 | Whoever entered or edited a result cannot verify it | CHECK `verified_by <> entered_by` and CHECK that `verified_by` is not among `edited_by`, plus a permission check in the service |
 | Only the `editor` role can publish, correct or retract | Service permission layer, from Keycloak roles |
 | One current national record per sport, discipline, category and condition | Partial unique index `WHERE is_current` |
-| A merged athlete has no results of its own and redirects to the surviving athlete | Merge runs in one transaction; CHECK on `status` and `merged_into_id` |
+| A merged athlete has no results of its own and redirects to the surviving athlete | Merge runs in one transaction and republishes each of the duplicate's results as the survivor's, superseding the old one (published results never change); CHECK on `status` and `merged_into_id` |
 | The audit log is append-only | The trigger `audit_log_append_only` refuses UPDATE and DELETE today; database grants (no UPDATE, DELETE or TRUNCATE for the app role) follow when production gets a separate migration role |
 | State changes and their events commit together | Outbox insert in the same transaction, in one shared unit-of-work helper |
 | Each consumer handles an event at most once | `inbox` primary key, checked in the same transaction as the handler's writes |

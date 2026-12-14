@@ -404,3 +404,40 @@ async def test_a_curator_fixes_a_row_over_http(
     assert (fixed.json()["competition_name_en"], fixed.json()["rank"]) == ("Nationals 2026", 2)
     assert fixed.json()["edited_by"] == ["kc-curator"]
     assert unknown.status_code == 422
+
+
+# ---------------------------------------------------------------- merging athletes
+
+
+async def test_an_editor_merges_athletes_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    survivor = new_athlete(client, row["id"]).json()["athlete_id"]
+    [other] = await uploaded_and_staged(client, db, plugins, 2)
+    duplicate = new_athlete(client, other["id"]).json()["athlete_id"]
+
+    refused = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(CURATOR),
+    )
+    merged = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(EDITOR),
+    )
+    again = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(EDITOR),
+    )
+
+    assert_problem(refused, 403, "role-required")
+    assert merged.status_code == 200, merged.text
+    assert merged.json() == {
+        "into_athlete_id": survivor,
+        "results_moved": 0,
+        "staged_results_moved": 1,
+    }
+    assert_problem(again, 409, "athlete-merged")
