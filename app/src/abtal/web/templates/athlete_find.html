@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% set active = "athletes" %}
+{% block title %}{{ t("athlete.find") }}{% endblock %}
+{% block main %}
+<h1>{{ t("athlete.find") }}</h1>
+<form class="filters" method="get" action="/console/athletes">
+  <label>{{ t("athlete.find_by") }}<input type="text" name="slug" dir="ltr" required placeholder="/athletes/nour-el-sherbini"></label>
+  <button class="button" type="submit">{{ t("athlete.open") }}</button>
+</form>
+<p class="meta">{{ t("athlete.find_hint") }} <a href="/athletes">{{ t("athlete.public_search") }}</a></p>
+{% endblock %}

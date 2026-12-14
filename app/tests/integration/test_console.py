@@ -717,3 +717,95 @@ async def test_an_editor_corrects_then_retracts_a_published_result(
         first = await competitions.get_result(uow, staged.result_id)  # type: ignore[arg-type]
     assert first is not None
     assert first.status.value == "superseded"
+
+
+# ---------------------------------------------------------------- athletes and the audit log
+
+
+async def _salma(client: TestClient, db: Database, plugins: PluginRegistry) -> str:
+    """Salma Nabil, created from the upload's row: her slug."""
+    staged_id = await uploaded(client, db, plugins)
+    post(
+        client,
+        f"/console/staged/{staged_id}/new-athlete",
+        given_name_en="Salma",
+        family_name_en="Nabil",
+        gender="f",
+    )
+    async with unit_of_work(db) as uow:
+        staged = await curation.get_staged(uow, staged_id, REVIEWER)
+        assert staged.athlete_id is not None
+        return (await athletes.get_athlete(uow, staged.athlete_id)).slug
+
+
+async def test_a_curator_corrects_an_athlete_and_adds_a_name(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    slug = await _salma(client, db, plugins)
+
+    found = client.get(f"/console/athletes?slug=https://abtal.example/athletes/{slug}/")
+    opened = client.get(found.headers["location"])
+    edited = post(
+        client,
+        f"/console/athletes/{slug}/edit",
+        htmx=False,
+        given_name_ar="سلمى",
+        family_name_ar="نبيل",
+        given_name_en="Salma",
+        family_name_en="Nabil",
+        gender="f",
+        birth_date="2004-05-06",
+        governorate="giza",
+    )
+    alias = post(client, f"/console/athletes/{slug}/alias", htmx=False, name="Selma", lang="en")
+    page = client.get(f"/console/athletes/{slug}")
+
+    assert found.headers["location"] == f"/console/athletes/{slug}"
+    assert "Salma Nabil" in opened.text
+    assert (edited.status_code, alias.status_code) == (303, 303)
+    assert edited.headers["location"].endswith("?done=edited")
+    assert "سلمى نبيل" in page.text
+    assert "Selma" in page.text
+    assert "دمج في لاعب آخر" not in page.text  # merging is for editors
+
+
+async def test_an_editor_merges_athletes_and_reads_the_audit_log(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    duplicate = await _salma(client, db, plugins)
+    async with unit_of_work(db) as uow:
+        survivor = await athletes.register_athlete(
+            uow,
+            athletes.NewAthlete(
+                athletes.AthleteNames(given_en="Salma", family_en="Nabeel"),
+                athletes.AthleteGender.WOMEN,
+            ),
+            Actor.system("test"),
+        )
+    as_(client, "editor")
+
+    merged = post(
+        client,
+        f"/console/athletes/{duplicate}/merge",
+        htmx=False,
+        into=survivor.slug,
+        reason="same player, two spellings",
+    )
+    landed = client.get(merged.headers["location"])
+    old = client.get(f"/console/athletes/{duplicate}")
+    audit = client.get("/console/audit?entity_type=athlete")
+
+    assert merged.status_code == 303, merged.text
+    assert merged.headers["location"] == f"/console/athletes/{survivor.slug}?done=merged"
+    assert "تم الدمج" in landed.text
+    assert "دُمج هذا اللاعب في" in old.text
+    assert audit.status_code == 200
+    assert "athlete.merged" in audit.text
+
+
+async def test_curators_do_not_read_the_audit_log(client: TestClient) -> None:
+    as_(client, "curator")
+
+    assert client.get("/console/audit").status_code == 403

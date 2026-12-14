@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from abtal.app import create_app
+from abtal.modules.athletes import service as athletes
 from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import service as curation
 from abtal.platform.db import Database
@@ -513,3 +514,43 @@ async def test_a_curator_enters_a_result_over_http(client: TestClient) -> None:
     assert entered.json()["entered_by"] == "kc-curator"
     problem = assert_problem(refused, 422, "invalid-entry")
     assert {"pointer": "#/row/rank", "detail": problem["errors"][0]["detail"]} in problem["errors"]
+
+
+# ---------------------------------------------------------------- editing athletes
+
+
+async def test_a_curator_edits_an_athlete_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    athlete_id = new_athlete(client, row["id"]).json()["athlete_id"]
+
+    edited = client.patch(
+        f"/curation/v1/athletes/{athlete_id}",
+        json={
+            "given_name_ar": "سلمى",
+            "family_name_ar": "نبيل",
+            "given_name_en": "Salma",
+            "family_name_en": "Nabil",
+            "birth_date": "2004-05-06",
+            "add_aliases": [{"name": "Selma Nabeel", "lang": "en"}],
+        },
+        headers=auth(CURATOR),
+    )
+    cleared = client.patch(
+        f"/curation/v1/athletes/{athlete_id}", json={"birth_date": None}, headers=auth(CURATOR)
+    )
+    half_named = client.patch(
+        f"/curation/v1/athletes/{athlete_id}",
+        json={"given_name_en": "Salma"},
+        headers=auth(CURATOR),
+    )
+    async with unit_of_work(db) as uow:
+        names = await athletes.alias_names(uow, UUID(athlete_id))
+
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["name_ar"], edited.json()["birth_date"]) == ("سلمى نبيل", "2004-05-06")
+    assert cleared.json()["birth_date"] is None
+    assert cleared.json()["name_ar"] == "سلمى نبيل"  # left out: kept
+    assert "Selma Nabeel" in names
+    assert_problem(half_named, 422, "invalid-athlete")
