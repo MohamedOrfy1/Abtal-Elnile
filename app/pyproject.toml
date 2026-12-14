@@ -122,7 +122,7 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
 files = ["src", "tests", "tools", "plugins"]
 # Each plug-in's src/ is a package root; add a line here with each new plug-in.
-mypy_path = "src:plugins/sport_squash/src:plugins/sport_swimming/src:plugins/sport_fencing/src:plugins/source_wikipedia_squash/src"
+mypy_path = "src:plugins/sport_squash/src:plugins/sport_swimming/src:plugins/sport_fencing/src:plugins/sport_pentathlon/src:plugins/source_wikipedia_squash/src"
 # Several conftest.py files: name modules by their path (tests.unit.conftest, ...).
 explicit_package_bases = true
 plugins = ["pydantic.mypy"]
@@ -142,7 +142,7 @@ addopts = [
     "--strict-markers",
     "--strict-config",
     "--import-mode=importlib",
-    "--cov=abtal",
+    "--cov",  # the sources in [tool.coverage.run]: the core and every plug-in
     "--cov-report=term-missing:skip-covered",
 ]
 markers = [
@@ -162,7 +162,7 @@ filterwarnings = [
 branch = true
 # Async SQLAlchemy runs the driver in greenlets; without this, lines after a switch go untraced.
 concurrency = ["thread", "greenlet"]
-source = ["abtal", "abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_source_wikipedia_squash"]
+source = ["abtal", "abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_sport_pentathlon", "abtal_source_wikipedia_squash"]
 
 [tool.coverage.report]
 # Reported from day one; blocking thresholds (90% domain/plug-ins, 80% overall) start in week 3.
@@ -172,7 +172,7 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 # ---------------------------------------------------------------- import-linter
 # Never weaken these contracts to make code pass (CLAUDE.md).
 [tool.importlinter]
-root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_source_wikipedia_squash"]
+root_packages = ["abtal", "abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_sport_pentathlon", "abtal_source_wikipedia_squash"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -251,7 +251,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "Plug-ins are pure: only the sports kernel, no core internals, I/O or network (ADR-001)"
 type = "forbidden"
-source_modules = ["abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_source_wikipedia_squash"]
+source_modules = ["abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_sport_pentathlon", "abtal_source_wikipedia_squash"]
 forbidden_modules = [
     "abtal.platform", "abtal.modules", "abtal.app", "abtal.workers", "abtal.main",
     "abtal.adapter_runner", "abtal.migrations",
@@ -264,7 +264,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "Plug-ins don't import each other"
 type = "independence"
-modules = ["abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_source_wikipedia_squash"]
+modules = ["abtal_sport_squash", "abtal_sport_swimming", "abtal_sport_fencing", "abtal_sport_pentathlon", "abtal_source_wikipedia_squash"]
 
 [[tool.importlinter.contracts]]
 name = "Platform and sports kernel do not depend on modules"

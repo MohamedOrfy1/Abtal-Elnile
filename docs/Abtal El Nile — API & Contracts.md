@@ -160,7 +160,7 @@ Each sport plug-in ships its schemas as JSON Schema (draft 2020-12) files, serve
 | Pentathlon | result | 1 | Fencing, riding, swimming, running, shooting as separate disciplines | `total_points` |
 | Pentathlon | result | 2 | Fencing, riding, swimming, laser run | `total_points` |
 | Pentathlon | result | 3 | Fencing, obstacle, swimming, laser run (2025 onwards) | `total_points` |
-| Pentathlon | match | 1 | Fencing elimination bout: `touches` for each side | Not ranked |
+| Pentathlon | match | 1 | Fencing bout: `round` (ranking, bonus, elimination), `touches` for each side, `outcome` (completed, double_defeat, walkover) | Not ranked |
 
 The pentathlon v3 result schema in full:
 

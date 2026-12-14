@@ -124,7 +124,7 @@ image-check tag="abtal:dev": (image tag) up
     }
     test "$(docker run --rm --entrypoint id {{tag}} -u)" = 10001 && echo "runs as uid 10001"
     plugins=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sports)))' 2>/dev/null | tail -n1)
-    test "$plugins" = "fencing,squash,swimming" && echo "plug-ins installed: $plugins"
+    test "$plugins" = "fencing,pentathlon,squash,swimming" && echo "plug-ins installed: $plugins"
     sources=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sources)))' 2>/dev/null | tail -n1)
     test "$sources" = "wikipedia_squash" && echo "source plug-ins installed: $sources"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"

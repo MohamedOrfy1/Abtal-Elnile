@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://abtal-elnile.example/schemas/pentathlon/result/1",
+  "title": "Pentathlon result, classic format (shooting and running apart, before 2009)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "total_points"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "ok",
+        "dnf",
+        "dns",
+        "dsq",
+        "eliminated"
+      ]
+    },
+    "total_points": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fencing": {
+      "type": "object",
+      "required": [
+        "points"
+      ],
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "victories": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "defeats": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bonus_points": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "swimming": {
+      "$ref": "#/$defs/timed"
+    },
+    "riding": {
+      "$ref": "#/$defs/timed"
+    },
+    "shooting": {
+      "type": "object",
+      "required": [
+        "points"
+      ],
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "running": {
+      "$ref": "#/$defs/timed"
+    },
+    "penalty_points": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "timed": {
+      "type": "object",
+      "required": [
+        "points"
+      ],
+      "properties": {
+        "points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "dnf",
+            "dns",
+            "eliminated"
+          ]
+        }
+      }
+    }
+  }
+}
