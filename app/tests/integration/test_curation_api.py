@@ -386,6 +386,48 @@ async def test_a_bulk_scope_takes_only_known_fields(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+# ---------------------------------------------------------------- the audit log
+
+
+async def test_editors_read_the_audit_log_newest_first_with_filters(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    new_athlete(client, row["id"])
+
+    everything = client.get("/curation/v1/audit", headers=auth(EDITOR))
+    one_row = client.get(
+        f"/curation/v1/audit?entity_type=staged_result&entity_id={row['id']}",
+        headers=auth(EDITOR),
+    )
+    by_curator = client.get("/curation/v1/audit?actor=kc-curator&limit=1", headers=auth(EDITOR))
+    older = client.get(
+        f"/curation/v1/audit?actor=kc-curator&limit=1&cursor={by_curator.json()['next_cursor']}",
+        headers=auth(EDITOR),
+    )
+    nobody = client.get("/curation/v1/audit?actor=kc-nobody", headers=auth(EDITOR))
+    backwards = client.get(
+        "/curation/v1/audit?since=2026-12-02T00:00:00Z&until=2026-12-01T00:00:00Z",
+        headers=auth(EDITOR),
+    )
+
+    assert everything.status_code == 200, everything.text
+    ids = [entry["id"] for entry in everything.json()["items"]]
+    assert ids == sorted(ids, reverse=True)
+    [matched] = one_row.json()["items"]
+    assert matched["action"] == "staged_result.matched"
+    assert matched["actor"]["id"] == "kc-curator"
+    assert matched["after"]["match_status"] == "new"
+    assert len(by_curator.json()["items"]) == 1
+    assert older.json()["items"][0]["id"] < by_curator.json()["items"][0]["id"]
+    assert nobody.json() == {"items": [], "next_cursor": None}
+    assert_problem(backwards, 422, "invalid-input")
+
+
+async def test_only_editors_read_the_audit_log(client: TestClient) -> None:
+    assert_problem(client.get("/curation/v1/audit", headers=auth(CURATOR)), 403, "role-required")
+
+
 async def test_a_curator_fixes_a_row_over_http(
     client: TestClient, db: Database, plugins: PluginRegistry
 ) -> None:

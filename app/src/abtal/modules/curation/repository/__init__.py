@@ -37,6 +37,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from abtal.modules.curation.domain import (
     AthleteFields,
+    AuditEntry,
+    AuditFilter,
     Batch,
     BatchKind,
     BatchStatus,
@@ -591,3 +593,35 @@ async def audit_entries(
         .order_by(audit_log.c.id)
     )
     return list(rows.mappings())
+
+
+async def list_audit(
+    session: AsyncSession, filters: AuditFilter, *, limit: int, before: int | None
+) -> list[AuditEntry]:
+    """Newest first, ``limit`` entries older than the ``before`` cursor (an entry's id)."""
+    query = select(audit_log).order_by(audit_log.c.id.desc()).limit(limit)
+    if before is not None:
+        query = query.where(audit_log.c.id < before)
+    if filters.entity_type is not None:
+        query = query.where(audit_log.c.entity_type == filters.entity_type)
+    if filters.entity_id is not None:
+        query = query.where(audit_log.c.entity_id == filters.entity_id)
+    if filters.actor is not None:
+        query = query.where(audit_log.c.actor["id"].astext == filters.actor)
+    if filters.since is not None:
+        query = query.where(audit_log.c.at >= filters.since)
+    if filters.until is not None:
+        query = query.where(audit_log.c.at < filters.until)
+    return [
+        AuditEntry(
+            id=row["id"],
+            at=row["at"],
+            actor=row["actor"],
+            action=row["action"],
+            entity_type=row["entity_type"],
+            entity_id=row["entity_id"],
+            before=row["before"],
+            after=row["after"],
+        )
+        for row in (await session.execute(query)).mappings()
+    ]
