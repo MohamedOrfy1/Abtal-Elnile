@@ -483,3 +483,33 @@ async def test_an_editor_merges_athletes_over_http(
         "staged_results_moved": 1,
     }
     assert_problem(again, 409, "athlete-merged")
+
+
+# ---------------------------------------------------------------- entering a result by hand
+
+
+async def test_a_curator_enters_a_result_over_http(client: TestClient) -> None:
+    row = {
+        "source_url": "https://egsquash.example/nats",
+        "competition_name_en": "National Championships 2026",
+        "event_date": "2026-10-14",
+        "discipline": "singles",
+        "category": "senior_women",
+        "rank": "2",
+        "athlete_name_en": "Salma Nabil",
+        "placement_round": "F",
+    }
+
+    entered = client.post(
+        "/curation/v1/staged-results", json={"sport": "squash", "row": row}, headers=auth(CURATOR)
+    )
+    refused = client.post(
+        "/curation/v1/staged-results",
+        json={"sport": "squash", "row": {**row, "rank": "second"}},
+        headers=auth(CURATOR),
+    )
+
+    assert entered.status_code == 201, entered.text
+    assert entered.json()["entered_by"] == "kc-curator"
+    problem = assert_problem(refused, 422, "invalid-entry")
+    assert {"pointer": "#/row/rank", "detail": problem["errors"][0]["detail"]} in problem["errors"]
