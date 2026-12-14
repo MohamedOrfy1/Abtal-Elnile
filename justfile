@@ -88,9 +88,10 @@ migration message: migrate
     rev=$(printf '%04d' $((count + 1)))
     uv run --directory {{app}} --all-packages alembic revision --autogenerate --rev-id "$rev" -m "{{message}}"
 
-# Regenerate contracts/openapi.yaml from the routes (CI fails if the committed file is stale)
+# Regenerate contracts/openapi.yaml and the frozen plug-in contract (CI fails if either is stale)
 contracts:
     uv run --directory {{app}} --all-packages python tools/export_openapi.py
+    uv run --directory {{app}} --all-packages python tools/export_plugin_contract.py
 
 # Build the container image (one image for every run mode)
 image tag="abtal:dev":
