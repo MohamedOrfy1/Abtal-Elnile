@@ -27,7 +27,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE}
-RUN groupadd --system --gid 10001 abtal \
+# Debian's security fixes, applied at build time (the release scan fails on fixable ones), and no
+# pip: the app runs from /opt/venv and never installs anything, and pip's vendored copies of
+# urllib3, msgpack and setuptools would only be more to patch.
+RUN apt-get update \
+ && apt-get upgrade --yes --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall --yes --quiet setuptools wheel pip \
+ && groupadd --system --gid 10001 abtal \
  && useradd --system --uid 10001 --gid abtal --no-create-home --shell /usr/sbin/nologin abtal
 COPY --from=build /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}" \
