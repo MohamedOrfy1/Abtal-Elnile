@@ -1,0 +1,24 @@
+# Platform services (infrastructure plan, "Cluster layout"). Versions match compose.yaml, so local
+# and production run the same software.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - network-policies.yaml
+  - traefik-config.yaml
+  - postgres/cluster.yaml
+  - rabbitmq/rabbitmq.yaml
+  - redis/redis.yaml
+  - meilisearch/meilisearch.yaml
+  - keycloak/keycloak.yaml
+  - cloudflared/cloudflared.yaml
+configMapGenerator:
+  - name: keycloak-realm
+    namespace: auth
+    files:
+      - keycloak/realm/abtal-realm.json
+  - name: keycloak-config
+    namespace: auth
+    envs:
+      - keycloak/config.env
+generatorOptions:
+  disableNameSuffixHash: false  # a changed realm or config rolls Keycloak

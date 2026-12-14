@@ -1,0 +1,14 @@
+# k3s's bundled Traefik, tuned: trust X-Forwarded-* headers only from inside the cluster (they come
+# from cloudflared, carrying Cloudflare's https), so Keycloak and the app see the real scheme.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    additionalArguments:
+      - "--entryPoints.web.forwardedHeaders.trustedIPs=10.42.0.0/16"
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 128Mi }

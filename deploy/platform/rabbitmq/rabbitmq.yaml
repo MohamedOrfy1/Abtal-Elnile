@@ -1,0 +1,62 @@
+# RabbitMQ (ADR-005): one node, durable queues on a volume. Credentials from the sealed secret
+# data/rabbitmq (RABBITMQ_DEFAULT_USER, RABBITMQ_DEFAULT_PASS, RABBITMQ_ERLANG_COOKIE).
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: data
+spec:
+  selector: { app: rabbitmq }
+  ports:
+    - { name: amqp, port: 5672 }
+    - { name: prometheus, port: 15692 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  namespace: data
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector:
+    matchLabels: { app: rabbitmq }
+  template:
+    metadata:
+      labels: { app: rabbitmq }
+    spec:
+      hostname: rabbitmq  # the node name, and so the data directory, stays the same on restart
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.4.1-management-alpine
+          env:
+            - { name: RABBITMQ_DEFAULT_VHOST, value: abtal }
+            - { name: RABBITMQ_NODENAME, value: rabbit@rabbitmq }
+          envFrom:
+            - secretRef: { name: rabbitmq }
+          ports:
+            - { name: amqp, containerPort: 5672 }
+            - { name: prometheus, containerPort: 15692 }
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "--quiet", "check_port_connectivity"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "--quiet", "ping"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 15
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/rabbitmq }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 2Gi }
