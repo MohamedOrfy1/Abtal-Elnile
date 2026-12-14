@@ -970,6 +970,103 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - keycloak: []
+  /curation/v1/source-athletes:
+    get:
+      tags:
+      - curation
+      summary: Pending rows grouped by source athlete, the largest group first
+      operationId: list_source_athletes_curation_v1_source_athletes_get
+      security:
+      - keycloak: []
+      parameters:
+      - name: batch
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Batch
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SourceAthleteOut'
+                title: Response List Source Athletes Curation V1 Source Athletes Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/source-athletes/matches:
+    post:
+      tags:
+      - curation
+      summary: Create or link an athlete for every waiting source ID; each in its own transaction
+      operationId: match_source_athletes_curation_v1_source_athletes_matches_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkScopeIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceMatchOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - keycloak: []
+  /curation/v1/approvals:
+    post:
+      tags:
+      - curation
+      summary: Verify and publish every row this editor may (editors; never their own entries), up to
+        300 per call
+      operationId: approve_all_curation_v1_approvals_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkScopeIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - keycloak: []
   /curation/v1/results/{result_id}/corrections:
     post:
       tags:
@@ -1063,6 +1160,53 @@ components:
       - sport
       - since
       title: AffiliationOut
+    ApprovalFailure:
+      properties:
+        staged_result_id:
+          type: string
+          format: uuid
+          title: Staged Result Id
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+      - staged_result_id
+      - detail
+      title: ApprovalFailure
+    ApprovalOut:
+      properties:
+        verified:
+          type: integer
+          title: Verified
+        published:
+          type: integer
+          title: Published
+        skipped:
+          additionalProperties:
+            type: integer
+          propertyNames:
+            $ref: '#/components/schemas/SkipReason'
+          type: object
+          title: Skipped
+          description: Rows left for a person, by reason
+        failed:
+          items:
+            $ref: '#/components/schemas/ApprovalFailure'
+          type: array
+          title: Failed
+        remaining:
+          type: integer
+          title: Remaining
+          description: Eligible rows left for the next call
+      type: object
+      required:
+      - verified
+      - published
+      - skipped
+      - failed
+      - remaining
+      title: ApprovalOut
     AthleteInOut:
       properties:
         name_en:
@@ -1398,6 +1542,32 @@ components:
       - sport
       - file
       title: Body_upload_csv_curation_v1_batches_post
+    BulkScopeIn:
+      properties:
+        batch:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Batch
+        sport:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+          examples:
+          - squash
+        athlete_external_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Athlete External Id
+          examples:
+          - enwiki:Mostafa_Asal
+      additionalProperties: false
+      type: object
+      title: BulkScopeIn
+      description: Which pending rows a bulk action covers; nothing given means the whole queue.
     CandidateOut:
       properties:
         athlete_id:
@@ -2159,6 +2329,13 @@ components:
       - rejected
       - published
       title: ReviewStatus
+    SkipReason:
+      type: string
+      enum:
+      - entered_by_you
+      - has_problems
+      - no_athlete
+      title: SkipReason
     SkippedRowOut:
       properties:
         row_number:
@@ -2174,6 +2351,87 @@ components:
       - row_number
       - issues
       title: SkippedRowOut
+    SkippedSourceAthlete:
+      properties:
+        external_id:
+          type: string
+          title: External Id
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - external_id
+      - reason
+      title: SkippedSourceAthlete
+    SourceAthleteOut:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: The source ID, or the name as written when there is none
+        external_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: External Id
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        rows:
+          type: integer
+          title: Rows
+        unmatched:
+          type: integer
+          title: Unmatched
+        athlete_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Athlete Id
+      type: object
+      required:
+      - key
+      - external_id
+      - name_en
+      - name_ar
+      - rows
+      - unmatched
+      - athlete_id
+      title: SourceAthleteOut
+    SourceMatchOut:
+      properties:
+        athletes_created:
+          type: integer
+          title: Athletes Created
+        athletes_linked:
+          type: integer
+          title: Athletes Linked
+          description: Already on the platform under that source ID
+        rows_matched:
+          type: integer
+          title: Rows Matched
+        skipped:
+          items:
+            $ref: '#/components/schemas/SkippedSourceAthlete'
+          type: array
+          title: Skipped
+          description: Left for a person, with why
+      type: object
+      required:
+      - athletes_created
+      - athletes_linked
+      - rows_matched
+      - skipped
+      title: SourceMatchOut
     SportList:
       properties:
         items:

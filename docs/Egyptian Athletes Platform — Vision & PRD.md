@@ -86,6 +86,7 @@ v1 covers four sports, chosen because each records results in a different shape.
 | US-13 | Curation | As a curator, I get suggested matches when an imported athlete may already exist, and I merge or create | Must |
 | US-14 | Curation | As a curator, I verify results before they go public, and every change is recorded in an audit log | Must |
 | US-15 | Curation | As a curator, I correct a published result, and rankings and records update automatically | Must |
+| US-15b | Curation | As a curator, after a source run stages hundreds of results, I create athletes for every source ID still waiting in one step (anyone who looks like an existing athlete stays for me to match); as an editor, I approve every ready result at once, never one I entered myself | Should |
 
 ## Functional requirements
 
