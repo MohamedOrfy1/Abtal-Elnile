@@ -86,6 +86,7 @@ __all__ = [
     "list_competitions",
     "publish_result",
     "ranking_inputs",
+    "reassign_results",
     "record_snapshot",
     "retract_result",
     "source_url_of",
@@ -303,6 +304,44 @@ async def correct_result(
     }
     await uow.record_event(new_event(RESULT_CORRECTED, payload, actor), aggregate_id=corrected.id)
     return corrected
+
+
+async def reassign_results(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    from_athlete_id: UUID,
+    into_athlete_id: UUID,
+    actor: Actor,
+) -> list[UUID]:
+    """Publish each of ``from_athlete_id``'s results again as ``into_athlete_id``'s, superseding
+    the old ones, for an athlete merge (domain model: a merged athlete has no results of its own).
+    Published results never change, so this is a correction of who the result belongs to. Each
+    records ``result.corrected.v1`` naming both athletes. Returns the new results' IDs."""
+    moved = []
+    for old, found, _ in await repo.published_results_of_athlete(uow.session, from_athlete_id):
+        locked = await _published(uow, old.id)
+        sport = plugins.sport(found.sport_key)
+        corrected = replace(
+            locked,
+            id=new_id(),
+            athlete_id=into_athlete_id,
+            supersedes_id=locked.id,
+            published_by=actor.id,
+            published_at=datetime.now(UTC),
+        )
+        await repo.set_result_status(uow.session, locked.id, ResultStatus.SUPERSEDED)
+        await repo.insert_result(uow.session, corrected)
+        payload = {
+            "old_result_id": str(locked.id),
+            "new_result_id": str(corrected.id),
+            "athlete_ids": [str(from_athlete_id), str(into_athlete_id)],
+            "ranking_keys": await _ranking_keys(uow, sport, found, locked.performance is not None),
+        }
+        await uow.record_event(
+            new_event(RESULT_CORRECTED, payload, actor), aggregate_id=corrected.id
+        )
+        moved.append(corrected.id)
+    return moved
 
 
 async def retract_result(
