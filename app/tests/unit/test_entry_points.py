@@ -143,7 +143,12 @@ def test_migrate_upgrades_the_configured_database(monkeypatch: pytest.MonkeyPatc
 
     assert main.main(["migrate"]) == 0
     assert upgraded == ["postgresql+asyncpg://abtal:secret@db:5432/abtal"]
-    assert set(synced[0].sports) == {"fencing", "squash", "swimming"}  # the installed plug-ins
+    assert set(synced[0].sports) == {
+        "fencing",
+        "pentathlon",
+        "squash",
+        "swimming",
+    }  # the installed plug-ins
 
 
 def test_a_failed_migration_exits_1_and_logs_why(monkeypatch: pytest.MonkeyPatch) -> None:
