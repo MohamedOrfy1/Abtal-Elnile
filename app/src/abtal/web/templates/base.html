@@ -24,6 +24,7 @@
       {% if console %}
       <a href="/console/queue"{% if active == "queue" %} aria-current="page"{% endif %}>{{ t("nav.queue") }}</a>
       <a href="/console/upload"{% if active == "upload" %} aria-current="page"{% endif %}>{{ t("nav.upload") }}</a>
+      <a href="/console/enter"{% if active == "enter" %} aria-current="page"{% endif %}>{{ t("nav.enter") }}</a>
       <span class="who">{{ console.principal.username or console.principal.subject }} · {{ t("role.editor") if console.is_editor else t("role.curator") }}</span>
       {% endif %}
       <a href="/console/language/{{ t.other }}?next={{ request.url.path | urlencode }}" lang="{{ t.other }}">{{ t("nav.other_lang") }}</a>

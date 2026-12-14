@@ -39,6 +39,7 @@ MESSAGES: Final[Mapping[str, tuple[str, str]]] = {
     "console": ("لوحة المحتوى", "Curator console"),
     "nav.queue": ("قائمة المراجعة", "Review queue"),
     "nav.upload": ("رفع ملف CSV", "Upload a CSV"),
+    "nav.enter": ("إدخال نتيجة", "Enter a result"),
     "nav.sign_out": ("تسجيل الخروج", "Sign out"),
     "nav.other_lang": ("English", "العربية"),
     "role.curator": ("أمين محتوى", "Curator"),
@@ -207,6 +208,48 @@ MESSAGES: Final[Mapping[str, tuple[str, str]]] = {
     "done.verified": ("تم التحقق من النتيجة.", "Result verified."),
     "done.rejected": ("تم رفض النتيجة.", "Result rejected."),
     "done.published": ("تم نشر النتيجة.", "Result published."),
+    "done.entered": ("تم إدخال النتيجة، وتنتظر المراجعة.", "Result entered: it waits for review."),
+    "done.edited": ("تم حفظ التعديل.", "Changes saved."),
+    "done.corrected": ("تم نشر التصحيح.", "Correction published."),
+    "done.retracted": ("تم سحب النتيجة.", "Result retracted."),
+    # entering a result by hand (US-10)
+    "enter.title": ("إدخال نتيجة", "Enter a result"),
+    "enter.hint": (
+        "نتيجة واحدة بنفس حقول ملف CSV. تنتظر المراجعة، ويتحقق منها محرر آخر.",
+        "One result, with the same fields as the CSV template. It waits for review, and "
+        "another editor verifies it.",
+    ),
+    "enter.refused": ("لم تُحفظ النتيجة: صحّح الحقول المعلَّمة.", "Not saved: fix the fields marked."),
+    "enter.change_sport": ("تغيير الرياضة", "Change sport"),
+    "enter.event": ("البطولة والمنافسة", "Competition and event"),
+    "enter.source_url": ("رابط المصدر", "Source URL"),
+    "enter.sport_fields": ("بيانات {sport}", "{sport} details"),
+    "enter.submit": ("حفظ للمراجعة", "Save for review"),
+    # fixing a staged row (US-11)
+    "edit.title": ("تصحيح هذا السطر", "Fix this row"),
+    "edit.hint": (
+        "من يعدّل السطر لا يتحقق منه، مثل من أدخله.",
+        "Whoever edits the row can't verify it, like whoever entered it.",
+    ),
+    "edit.submit": ("حفظ التعديل", "Save changes"),
+    # a published result
+    "published.title": ("النتيجة المنشورة", "The published result"),
+    "published.status.published": ("منشورة", "Published"),
+    "published.status.superseded": ("مستبدلة", "Superseded"),
+    "published.status.retracted": ("مسحوبة", "Retracted"),
+    "published.corrected_since": ("صُححت منذ نشرها.", "Corrected since it was published."),
+    "published.correct": ("تصحيح النتيجة", "Correct the result"),
+    "published.correct_submit": ("نشر التصحيح", "Publish the correction"),
+    "published.old_schema": (
+        "هذه النتيجة بصيغة قديمة: صحّحها عبر واجهة البرمجة.",
+        "This result uses an older format: correct it through the API.",
+    ),
+    "published.retract": ("سحب النتيجة", "Retract the result"),
+    "published.retract_hint": (
+        "السحب نهائي، ويُعاد حساب التصنيفات والأرقام القياسية.",
+        "Retracting is final; rankings and records are rebuilt.",
+    ),
+    "published.retract_submit": ("سحب النتيجة", "Retract"),
     # upload and batches
     "upload.title": ("رفع نتائج من ملف CSV", "Upload results from a CSV"),
     "upload.sport": ("الرياضة", "Sport"),
