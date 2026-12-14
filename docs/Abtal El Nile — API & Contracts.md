@@ -54,6 +54,7 @@ Used by the HTMX curator console, scripts and integration tests. Editors can do 
 | `POST /curation/v1/adapters/{source}/runs` | curator | Starts an adapter run now (a Kubernetes Job from the CronJob template); `?since=` limits the window |
 | `GET /curation/v1/staged-results` | curator | Review queue, filter by `batch`, `review_status`, `match_status`, `sport` |
 | `GET /curation/v1/staged-results/{id}` | curator | One staged result with its match candidates |
+| `POST /curation/v1/staged-results` | curator | Enters one result by hand (US-10): the sport and the same fields as a CSV row. Refused with `422` `invalid-entry` listing every problem if it breaks a rule; otherwise staged in a `manual` batch with match suggestions and answers `201`. Its curator can't verify it |
 | `PATCH /curation/v1/staged-results/{id}` | curator | Fixes payload or event details; re-validates against the sport schema |
 | `POST /curation/v1/staged-results/{id}/match` | curator | Confirms an athlete (`athlete_id`) or creates a new one (`new_athlete`) |
 | `POST /curation/v1/staged-results/{id}/verify` | editor | Marks verified; refused with `403` if the caller entered it |

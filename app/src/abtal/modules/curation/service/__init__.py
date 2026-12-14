@@ -8,7 +8,7 @@ state change other modules care about records its event there too.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from enum import StrEnum
@@ -22,6 +22,7 @@ from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import repository as repo
 from abtal.modules.curation.domain import (
     CSV_SOURCE_KEY,
+    MANUAL_SOURCE_KEY,
     POSSIBLE_MATCH,
     ApprovalOutcome,
     AthleteFields,
@@ -35,6 +36,7 @@ from abtal.modules.curation.domain import (
     BulkSkipError,
     Candidate,
     CurationError,
+    InvalidEntryError,
     InvalidInputError,
     InvalidTransitionError,
     MatchStatus,
@@ -62,6 +64,7 @@ from abtal.modules.curation.domain import (
     check_can_verify,
     compare_birth_dates,
     csv_template,
+    draft_row,
     draft_rows,
     draft_source_item,
     edited,
@@ -96,6 +99,7 @@ __all__ = [
     "BulkMatchOutcome",
     "Candidate",
     "CurationError",
+    "InvalidEntryError",
     "InvalidInputError",
     "InvalidTransitionError",
     "MatchStatus",
@@ -119,6 +123,7 @@ __all__ = [
     "create_athlete_for",
     "create_athletes_from_source_ids",
     "edit_staged",
+    "enter_result",
     "get_batch",
     "get_staged",
     "list_staged",
@@ -202,6 +207,62 @@ async def receive_csv(
         after={"sport_key": sport_key, "filename": filename, "content_hash": content_hash},
     )
     return batch
+
+
+async def enter_result(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    *,
+    sport_key: str,
+    row: Mapping[str, str],
+    principal: Principal,
+) -> StagedResult:
+    """A curator enters one result by hand (US-10): the same fields as a CSV row, checked by the
+    same rules, but refused with every problem when it breaks one, since whoever typed it is there
+    to fix it. It is staged like any other row, with match suggestions, entered by the curator,
+    so another editor must verify it. Its batch (kind ``manual``) holds that one row."""
+    actor = _require(principal, Role.CURATOR)
+    try:
+        sport = plugins.sport(sport_key)
+    except UnknownPluginError:
+        raise InvalidInputError(
+            "sport", f"no sport {sport_key!r}; installed: {sorted(plugins.sports)}"
+        ) from None
+    entry_id = new_id()
+    draft = draft_row(1, {**row, "source_ref": str(entry_id)}, sport)
+    if draft.issues:
+        raise InvalidEntryError(draft.issues)
+    batch = Batch(
+        id=new_id(),
+        kind=BatchKind.MANUAL,
+        source_key=MANUAL_SOURCE_KEY,
+        sport_key=sport.key,
+        filename=None,
+        started_by=principal.subject,
+        status=BatchStatus.RECEIVED,
+    )
+    await repo.insert_batch(uow.session, batch, content=None, content_hash=None)
+    staged = _staged_from(
+        batch,
+        draft,
+        f"{MANUAL_SOURCE_KEY}:{sport.key}:{entry_id}",
+        await suggest_athletes(uow, draft.athlete),
+    )
+    await repo.stage(uow.session, staged)
+    finished = replace(batch, status=BatchStatus.STAGED, row_count=1, staged_count=1)
+    await repo.finish_batch(uow.session, finished)
+    payload = {"batch_id": str(batch.id), "source_key": MANUAL_SOURCE_KEY, "staged": 1, "failed": 0}
+    await uow.record_event(new_event(BATCH_COMPLETED, payload, actor), aggregate_id=batch.id)
+    await _audit(
+        uow,
+        actor=actor,
+        action="staged_result.entered",
+        entity_type="staged_result",
+        entity_id=staged.id,
+        before=None,
+        after={"sport_key": sport.key, "row": dict(row)},
+    )
+    return staged
 
 
 async def stage_batch(uow: UnitOfWork, plugins: PluginRegistry, batch_id: UUID) -> Batch:

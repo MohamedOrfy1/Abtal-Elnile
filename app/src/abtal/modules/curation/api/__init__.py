@@ -25,6 +25,7 @@ from abtal.modules.curation.domain import (
     BulkMatchOutcome,
     Candidate,
     CurationError,
+    InvalidEntryError,
     InvalidInputError,
     InvalidTransitionError,
     MatchStatus,
@@ -43,6 +44,7 @@ from abtal.modules.curation.domain import (
 from abtal.platform.db import Database
 from abtal.platform.http.auth import CurrentPrincipal
 from abtal.platform.http.problems import ProblemError
+from abtal.platform.http.problems import ValidationIssue as ProblemIssue
 from abtal.platform.settings import Settings
 from abtal.platform.unit_of_work import unit_of_work
 from abtal.sports.contracts import CompetitionLevel, EventRound
@@ -84,6 +86,14 @@ _PROBLEMS: dict[type[Exception], tuple[int, str, str]] = {
 
 
 def problem_for(error: Exception) -> ProblemError:
+    if isinstance(error, InvalidEntryError):
+        return ProblemError(
+            422,
+            "invalid-entry",
+            "The result breaks its sport's rules",
+            "Fix each field listed in errors.",
+            [ProblemIssue(pointer="#/row" + i.pointer, detail=i.message) for i in error.issues],
+        )
     for kind in type(error).__mro__:
         if kind in _PROBLEMS:
             status_code, slug, title = _PROBLEMS[kind]
@@ -343,6 +353,30 @@ class StagedEditIn(BaseModel):
             rank=self.rank,
             payload=self.payload,
         )
+
+
+class EntryIn(BaseModel):
+    """One result typed by hand: the sport, and the same fields as a row of its CSV template
+    (``/console/templates/{sport}.csv``; API contracts, "CSV import format"), as strings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sport: str = Field(examples=["squash"])
+    row: dict[str, str] = Field(
+        examples=[
+            {
+                "source_url": "https://egsquash.example/2026/nationals",
+                "competition_name_en": "National Championships 2026",
+                "event_date": "2026-10-14",
+                "discipline": "singles",
+                "category": "senior_women",
+                "rank": "1",
+                "athlete_name_en": "Nour Samy",
+                "placement_round": "W",
+                "matches_won": "5",
+            }
+        ]
+    )
 
 
 class RejectIn(BaseModel):
@@ -620,6 +654,22 @@ async def get_staged_result(
     with _as_problems():
         async with unit_of_work(database) as uow:
             return StagedResultOut.of(await curation.get_staged(uow, staged_id, principal))
+
+
+@router.post(
+    "/staged-results",
+    status_code=status.HTTP_201_CREATED,
+    summary="Enter one result by hand; refused with every problem if it breaks the sport's rules",
+)
+async def enter_result(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, body: EntryIn
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            staged = await curation.enter_result(
+                uow, plugins, sport_key=body.sport, row=body.row, principal=principal
+            )
+    return StagedResultOut.of(staged)
 
 
 @router.patch(
