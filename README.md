@@ -215,6 +215,7 @@ Every call needs a Keycloak access token (`Authorization: Bearer …`); the serv
 | `GET /batches/{id}` | curator | Status, counts and the skipped rows with their problems |
 | `GET /staged-results` | curator | The review queue: filter by `batch`, `review_status`, `match_status`, `sport`; `?limit=` and `?cursor=` |
 | `GET /staged-results/{id}` | curator | One staged result with its match candidates |
+| `PATCH /staged-results/{id}` | curator | Fix a pending row's event or result fields (`source_url`, `competition_name_en`, `event_date`, `discipline`, `category`, `round`, `rank`, `payload`…); its problems are found again, and whoever edits it can't verify it |
 | `POST /staged-results/{id}/match` | curator | `{"athlete_id": …}` or `{"new_athlete": {…}}` |
 | `POST /staged-results/{id}/verify` | editor | Never the person who uploaded it |
 | `POST /staged-results/{id}/reject` | editor | `{"reason": …}` |

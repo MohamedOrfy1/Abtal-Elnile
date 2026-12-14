@@ -34,6 +34,7 @@ from abtal.modules.curation.domain import (
     SelfVerificationError,
     SkipReason,
     SourceGroup,
+    StagedEdit,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
@@ -43,6 +44,7 @@ from abtal.platform.http.auth import CurrentPrincipal
 from abtal.platform.http.problems import ProblemError
 from abtal.platform.settings import Settings
 from abtal.platform.unit_of_work import unit_of_work
+from abtal.sports.contracts import CompetitionLevel, EventRound
 from abtal.sports.registry import PluginRegistry, UnknownPluginError
 
 router = APIRouter(prefix="/curation/v1", tags=["curation"])
@@ -221,6 +223,7 @@ class StagedResultOut(BaseModel):
     candidates: list[CandidateOut]
     review_status: ReviewStatus
     entered_by: str
+    edited_by: list[str] = Field(description="Who changed it before review: none may verify it")
     verified_by: str | None
     rejection_reason: str | None
     result_id: UUID | None
@@ -259,6 +262,7 @@ class StagedResultOut(BaseModel):
             candidates=[CandidateOut.of(c) for c in staged.candidates],
             review_status=staged.review_status,
             entered_by=staged.entered_by,
+            edited_by=list(staged.edited_by),
             verified_by=staged.verified_by,
             rejection_reason=staged.rejection_reason,
             result_id=staged.result_id,
@@ -307,6 +311,37 @@ class MatchIn(BaseModel):
         if (self.athlete_id is None) == (self.new_athlete is None):
             raise ValueError("give either athlete_id or new_athlete")
         return self
+
+
+class StagedEditIn(BaseModel):
+    """The fields to fix; those left out stay as they are. The athlete is changed by matching."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_url: str | None = Field(default=None, max_length=2000)
+    competition_name_en: str | None = Field(default=None, max_length=300)
+    competition_name_ar: str | None = Field(default=None, max_length=300)
+    competition_level: CompetitionLevel | None = None
+    event_date: date | None = None
+    discipline: str | None = Field(default=None, examples=["singles"])
+    category: str | None = Field(default=None, examples=["senior_women"])
+    round: EventRound | None = None
+    rank: int | None = Field(default=None, ge=1)
+    payload: dict[str, Any] | None = None
+
+    def to_domain(self) -> StagedEdit:
+        return StagedEdit(
+            source_url=self.source_url,
+            competition_name_en=self.competition_name_en,
+            competition_name_ar=self.competition_name_ar,
+            competition_level=self.competition_level,
+            event_date=self.event_date,
+            discipline_key=self.discipline,
+            category_key=self.category,
+            round=self.round,
+            rank=self.rank,
+            payload=self.payload,
+        )
 
 
 class RejectIn(BaseModel):
@@ -571,6 +606,21 @@ async def get_staged_result(
     with _as_problems():
         async with unit_of_work(database) as uow:
             return StagedResultOut.of(await curation.get_staged(uow, staged_id, principal))
+
+
+@router.patch(
+    "/staged-results/{staged_id}",
+    summary="Fix a pending staged result's event or result fields; its problems are found again",
+)
+async def edit_staged_result(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, staged_id: UUID, body: StagedEditIn
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            staged = await curation.edit_staged(
+                uow, plugins, staged_id, body.to_domain(), principal
+            )
+    return StagedResultOut.of(staged)
 
 
 @router.post(
