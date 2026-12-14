@@ -5,6 +5,7 @@ requires-python = "==3.13.*"
 [manifest]
 members = [
     "abtal",
+    "abtal-source-uipm",
     "abtal-source-wikipedia-squash",
     "abtal-sport-fencing",
     "abtal-sport-pentathlon",
@@ -91,6 +92,21 @@ dev = [
     { name = "testcontainers", extras = ["postgres", "rabbitmq", "redis"], specifier = ">=4.15.0" },
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261206" },
+]
+
+[[package]]
+name = "abtal-source-uipm"
+version = "0.1.0"
+source = { editable = "plugins/source_uipm" }
+dependencies = [
+    { name = "abtal" },
+    { name = "selectolax" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "abtal", editable = "." },
+    { name = "selectolax", specifier = ">=1.0.2" },
 ]
 
 [[package]]
