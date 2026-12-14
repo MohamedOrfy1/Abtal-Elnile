@@ -122,6 +122,7 @@ __all__ = [
     "correct_result",
     "create_athlete_for",
     "create_athletes_from_source_ids",
+    "edit_athlete",
     "edit_staged",
     "enter_result",
     "get_batch",
@@ -1179,3 +1180,50 @@ async def read_audit(
     if filters.since and filters.until and filters.since >= filters.until:
         raise InvalidInputError("since", "must be before until")
     return await repo.list_audit(uow.session, filters, limit=limit, before=before)
+
+
+# ---------------------------------------------------------------- editing athletes
+
+
+async def edit_athlete(
+    uow: UnitOfWork,
+    athlete_id: UUID,
+    changes: athletes.AthleteChanges,
+    *,
+    aliases: Sequence[tuple[str, athletes.NameLang]] = (),
+    principal: Principal,
+) -> athletes.Athlete:
+    """A curator corrects an athlete's details or adds names they are known by. A renamed
+    athlete keeps the old names as aliases, so imports still match them. Audited."""
+    actor = _require(principal, Role.CURATOR)
+    before = await athletes.get_athlete(uow, athlete_id)
+    updated = await athletes.update_athlete(uow, athlete_id, changes, actor)
+    added = [
+        name
+        for name, lang in aliases
+        if await athletes.add_alias(
+            uow, athlete_id, name, lang=lang, kind=athletes.AliasKind.SPELLING, actor=actor
+        )
+    ]
+    if updated == before and not added:
+        return updated
+    await _audit(
+        uow,
+        actor=actor,
+        action="athlete.edited",
+        entity_type="athlete",
+        entity_id=athlete_id,
+        before=_athlete_fields(before),
+        after={**_athlete_fields(updated), "aliases_added": added},
+    )
+    return updated
+
+
+def _athlete_fields(athlete: athletes.Athlete) -> dict[str, Any]:
+    return {
+        "name_ar": athlete.names.full_ar,
+        "name_en": athlete.names.full_en,
+        "gender": athlete.gender.value,
+        "birth_date": athlete.birth_date.isoformat() if athlete.birth_date else None,
+        "governorate": athlete.governorate,
+    }
