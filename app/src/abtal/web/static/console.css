@@ -296,6 +296,8 @@ label {
 
 input[type="text"],
 input[type="date"],
+input[type="number"],
+input[type="url"],
 input[type="file"],
 select,
 textarea {
@@ -435,4 +437,23 @@ form.stack input[type="file"] {
 
 .panel > :first-child {
   margin-top: 0;
+}
+
+/* ---------------------------------------------------------------- form problems and folds */
+
+.field-error {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--red-700);
+}
+
+details.panel > summary,
+details > summary {
+  cursor: pointer;
+}
+
+details.panel[open] > summary {
+  margin-bottom: var(--space-3);
 }

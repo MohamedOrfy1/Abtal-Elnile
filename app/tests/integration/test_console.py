@@ -605,3 +605,115 @@ async def test_a_curator_cannot_approve_all(client: TestClient) -> None:
 
     assert refused.status_code == 403
     assert "دورك لا يسمح بذلك" in refused.text
+
+
+# ---------------------------------------------------------------- entering, fixing, correcting
+
+ENTRY = {
+    "sport": "squash",
+    "competition_name_en": "National Championships 2026",
+    "competition_level": "national",
+    "event_date": "2026-10-14",
+    "discipline": "singles",
+    "category": "senior_women",
+    "round": "final",
+    "rank": "2",
+    "source_url": "https://egsquash.example/nats",
+    "athlete_name_en": "Salma Nabil",
+    "placement_round": "F",
+    "matches_won": "4",
+}
+
+
+async def test_a_result_entered_by_hand_waits_for_review(client: TestClient) -> None:
+    as_(client, "curator")
+
+    page = client.get("/console/enter?sport=fencing")
+    entered = post(client, "/console/enter", htmx=False, **ENTRY)
+
+    assert page.status_code == 200
+    assert 'name="placement"' in page.text  # fencing's own fields
+    assert entered.status_code == 303, entered.text
+    staged = client.get(entered.headers["location"])
+    assert "Salma Nabil" in staged.text
+    assert "تم إدخال النتيجة" in staged.text
+
+
+async def test_a_broken_entry_keeps_what_was_typed_and_marks_each_field(
+    client: TestClient,
+) -> None:
+    as_(client, "curator")
+
+    refused = post(
+        client, "/console/enter", htmx=False, **{**ENTRY, "rank": "0", "matches_won": "x"}
+    )
+
+    assert refused.status_code == 422
+    assert "لم تُحفظ النتيجة" in refused.text
+    assert 'value="Salma Nabil"' in refused.text
+    assert refused.text.count('class="field-error') >= 2  # the rank and matches_won
+
+
+async def test_a_curator_fixes_a_row_and_its_problems_go(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    staged_id = await uploaded(client, db, plugins)
+
+    fixed = post(
+        client,
+        f"/console/staged/{staged_id}/edit",
+        competition_name_en="Nationals 2026",
+        rank="3",
+        placement_round="SF",
+        matches_won="3",
+    )
+
+    assert fixed.status_code == 200, fixed.text
+    assert "تم حفظ التعديل" in fixed.text
+    async with unit_of_work(db) as uow:
+        staged = await curation.get_staged(uow, staged_id, REVIEWER)
+    assert (staged.competition_name_en, staged.rank, staged.payload) == (
+        "Nationals 2026",
+        3,
+        {"placement_round": "SF", "matches_won": 3},
+    )
+    assert staged.edited_by == ("kc-curator",)
+
+
+async def test_an_editor_corrects_then_retracts_a_published_result(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    staged_id = await uploaded(client, db, plugins)
+    post(
+        client,
+        f"/console/staged/{staged_id}/new-athlete",
+        given_name_en="Salma",
+        family_name_en="Nabil",
+        gender="f",
+    )
+    as_(client, "editor")
+    post(client, f"/console/staged/{staged_id}/verify")
+    post(client, "/console/publications", staged_result_ids=str(staged_id))
+
+    corrected = post(
+        client,
+        f"/console/staged/{staged_id}/correct",
+        rank="2",
+        placement_round="F",
+        matches_won="4",
+        reason="the final was misread",
+    )
+    retracted = post(client, f"/console/staged/{staged_id}/retract", reason="not a real event")
+
+    assert corrected.status_code == 200, corrected.text
+    assert "تم نشر التصحيح" in corrected.text
+    assert "صُححت منذ نشرها" in corrected.text
+    assert retracted.status_code == 200, retracted.text
+    assert "مسحوبة" in retracted.text
+    async with unit_of_work(db) as uow:
+        staged = await curation.get_staged(uow, staged_id, REVIEWER)
+        first = await competitions.get_result(uow, staged.result_id)  # type: ignore[arg-type]
+    assert first is not None
+    assert first.status.value == "superseded"

@@ -7,7 +7,7 @@ server answers with the changed part of the page; without it, with a redirect to
 (post/redirect/get), so the console still works with JavaScript switched off.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
 from typing import Annotated, Any
@@ -24,8 +24,10 @@ from abtal.modules.curation import service as curation
 from abtal.platform.auth import InvalidTokenError, KeysUnavailableError, Role
 from abtal.platform.oidc import OidcError, pkce_pair
 from abtal.platform.sessions import BrowserSession, PendingSignIn, new_token
-from abtal.platform.unit_of_work import unit_of_work
+from abtal.platform.unit_of_work import UnitOfWork, unit_of_work
+from abtal.sports.contracts import CompetitionLevel, EventRound, JsonObject
 from abtal.sports.registry import UnknownPluginError
+from abtal.sports.schemas import payload_from_row, row_from_payload
 from abtal.web.console import (
     HOME,
     LANG_COOKIE,
@@ -417,15 +419,40 @@ async def _staged_view(console: Console, staged_id: UUID) -> dict[str, Any]:
                 people[athlete_id] = await athletes.get_athlete(uow, athlete_id)
             except athletes.AthleteNotFoundError:
                 continue
+        current = await _current_result(uow, staged.result_id)
     sport = console.plugins.sports.get(staged.sport_key)
     disciplines = {d.key: d for d in sport.disciplines} if sport else {}
     categories = {c.key: c for c in sport.categories} if sport else {}
+    mapping = sport.csv_mapping() if sport else None
+    # Sport fields are edited in the CSV template's shape, so only payloads of its schema version.
+    columns = mapping.columns if mapping else ()
+    editable = mapping is not None and mapping.schema_version == staged.schema_version
     return {
         "staged": staged,
         "people": people,
         "discipline": disciplines.get(staged.discipline_key or ""),
         "category": categories.get(staged.category_key or ""),
+        "disciplines": list(disciplines.values()),
+        "categories": list(categories.values()),
+        "levels": list(CompetitionLevel),
+        "rounds": list(EventRound),
+        "columns": columns if editable else (),
+        "sport_values": row_from_payload(mapping, staged.payload) if mapping and editable else {},
+        "current": current,
+        "current_values": (
+            row_from_payload(mapping, current.payload)
+            if mapping and current and mapping.schema_version == current.schema_version
+            else {}
+        ),
     }
+
+
+async def _current_result(uow: UnitOfWork, result_id: UUID | None) -> competitions.Result | None:
+    """The latest version of a published result: corrections form a chain from the first."""
+    found = await competitions.get_result(uow, result_id) if result_id else None
+    while found is not None and (newer := await competitions.superseded_by(uow, found.id)):
+        found = await competitions.get_result(uow, newer)
+    return found
 
 
 async def _staged_response(
@@ -452,7 +479,10 @@ async def _staged_response(
 async def staged_page(
     console: CurrentConsole, staged_id: UUID, done: str | None = None
 ) -> HTMLResponse:
-    allowed = {"matched", "verified", "rejected", "published"}
+    allowed = {
+        "matched", "verified", "rejected", "published", "entered", "edited", "corrected",
+        "retracted",
+    }  # fmt: skip
     return await _staged_response(console, staged_id, done=done if done in allowed else None)
 
 
@@ -567,3 +597,169 @@ async def publish_one(console: CurrentConsole, staged_id: UUID) -> Response:
     except ActionFailedError as exc:
         failure = exc
     return await _after_action(console, staged_id, "published", failure)
+
+
+# ---------------------------------------------------------------- fixing, entering, correcting
+
+
+def _sport_payload(console: Console, sport_key: str, values: Mapping[str, str]) -> JsonObject:
+    """The payload the sport fields of a form describe; ``ActionFailedError`` when they don't."""
+    mapping = console.plugins.sport(sport_key).csv_mapping()
+    payload, issues = payload_from_row(mapping, values)
+    if issues:
+        detail = "; ".join(f"{i.pointer}: {i.message}" for i in issues)
+        raise ActionFailedError(422, "invalid-result", detail)
+    return payload
+
+
+async def _form(console: Console) -> dict[str, str]:
+    form = await console.request.form()
+    return {k: v for k, v in form.items() if isinstance(v, str) and k != "csrf_token"}
+
+
+@router.post("/staged/{staged_id}/edit")
+async def edit_staged(console: CurrentConsole, staged_id: UUID) -> Response:
+    form = await _form(console)
+    failure = None
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                staged = await curation.get_staged(uow, staged_id, console.principal)
+                sport_fields = [c.name for c in console.plugins.sport(staged.sport_key)
+                                .csv_mapping().columns]  # fmt: skip
+                payload = (
+                    _sport_payload(console, staged.sport_key, form)
+                    if any(name in form for name in sport_fields)
+                    else None
+                )
+                edit = curation.StagedEdit(
+                    source_url=form.get("source_url") or None,
+                    competition_name_en=form.get("competition_name_en") or None,
+                    competition_name_ar=form.get("competition_name_ar") or None,
+                    competition_level=CompetitionLevel(form["competition_level"])
+                    if form.get("competition_level")
+                    else None,
+                    event_date=date.fromisoformat(form["event_date"])
+                    if form.get("event_date")
+                    else None,
+                    discipline_key=form.get("discipline") or None,
+                    category_key=form.get("category") or None,
+                    round=EventRound(form["round"]) if form.get("round") else None,
+                    rank=int(form["rank"]) if form.get("rank") else None,
+                    payload=payload,
+                )
+                await curation.edit_staged(uow, console.plugins, staged_id, edit, console.principal)
+    except ValueError as exc:  # a malformed date, rank or choice
+        failure = ActionFailedError(422, "invalid-input", str(exc))
+    except ActionFailedError as exc:
+        failure = exc
+    return await _after_action(console, staged_id, "edited", failure, form)
+
+
+@router.post("/staged/{staged_id}/correct")
+async def correct_result(console: CurrentConsole, staged_id: UUID) -> Response:
+    form = await _form(console)
+    failure = None
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                staged = await curation.get_staged(uow, staged_id, console.principal)
+                current = await _current_result(uow, staged.result_id)
+                if current is None:
+                    raise curation.NotReadyError("the staged result isn't published")
+                correction = competitions.ResultCorrection(
+                    int(form["rank"]) if form.get("rank") else None,
+                    _sport_payload(console, staged.sport_key, form),
+                )
+                await curation.correct_result(
+                    uow,
+                    console.plugins,
+                    current.id,
+                    correction=correction,
+                    reason=form.get("reason", ""),
+                    principal=console.principal,
+                )
+    except ValueError as exc:
+        failure = ActionFailedError(422, "invalid-input", str(exc))
+    except ActionFailedError as exc:
+        failure = exc
+    return await _after_action(console, staged_id, "corrected", failure, form)
+
+
+@router.post("/staged/{staged_id}/retract")
+async def retract_result(
+    console: CurrentConsole, staged_id: UUID, reason: Annotated[str, Form()] = ""
+) -> Response:
+    failure = None
+    try:
+        with _as_action_errors():
+            async with unit_of_work(console.database) as uow:
+                staged = await curation.get_staged(uow, staged_id, console.principal)
+                current = await _current_result(uow, staged.result_id)
+                if current is None:
+                    raise curation.NotReadyError("the staged result isn't published")
+                await curation.retract_result(
+                    uow, console.plugins, current.id, reason, console.principal
+                )
+    except ActionFailedError as exc:
+        failure = exc
+    return await _after_action(console, staged_id, "retracted", failure, {"reason": reason})
+
+
+@router.get("/enter")
+async def enter_page(console: CurrentConsole, sport: str | None = None) -> HTMLResponse:
+    return _enter_form(console, sport)
+
+
+def _enter_form(
+    console: Console,
+    sport_key: str | None,
+    *,
+    form: Mapping[str, str] | None = None,
+    errors: Mapping[str, str] | None = None,
+    failure: ActionFailedError | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    sports = sorted(console.plugins.sports)
+    key = sport_key if sport_key and sport_key in console.plugins.sports else sports[0]
+    sport = console.plugins.sport(key)
+    return console.render(
+        "enter.html",
+        status_code=status_code,
+        sports=sports,
+        sport=key,
+        disciplines=sport.disciplines,
+        categories=sport.categories,
+        columns=sport.csv_mapping().columns,
+        levels=list(CompetitionLevel),
+        rounds=list(EventRound),
+        form=form or {},
+        errors=errors or {},
+        failure=failure,
+    )
+
+
+@router.post("/enter")
+async def enter_result(console: CurrentConsole) -> Response:
+    form = await _form(console)
+    sport = form.pop("sport", "")
+    try:
+        async with unit_of_work(console.database) as uow:
+            staged = await curation.enter_result(
+                uow, console.plugins, sport_key=sport, row=form, principal=console.principal
+            )
+    except curation.InvalidEntryError as refused:
+        errors = {_field_of(i.pointer): i.message for i in refused.issues}
+        return _enter_form(console, sport, form=form, errors=errors, status_code=422)
+    except _HANDLED as exc:
+        failure = error_of(exc)
+        return _enter_form(
+            console, sport, form=form, failure=failure, status_code=failure.status_code
+        )
+    return RedirectResponse(f"/console/staged/{staged.id}?done=entered", status_code=303)
+
+
+def _field_of(pointer: str) -> str:
+    """The form field a problem's pointer names: "/payload/fencing/points" -> "fencing.points"."""
+    parts = pointer.strip("/").split("/")
+    return ".".join(parts[1:]) if parts[0] == "payload" else parts[0]

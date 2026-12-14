@@ -22,6 +22,7 @@ from abtal.sports.schemas import (
     example_row,
     payload_from_row,
     pointer,
+    row_from_payload,
     schema_problems,
     validate_against,
 )
@@ -227,3 +228,14 @@ def test_bad_cells_become_issues_at_their_payload_path(
     row: dict[str, str], issue: ValidationIssue
 ) -> None:
     assert payload_from_row(MAPPING, row)[1] == [issue]
+
+
+@pytest.mark.parametrize("sport_key", ["squash", "swimming", "fencing", "pentathlon"])
+def test_a_payload_written_back_as_a_row_reads_the_same(sport_key: str) -> None:
+    from abtal.sports.registry import load_registry  # noqa: PLC0415 - real plug-ins, one test
+
+    mapping = load_registry().sport(sport_key).csv_mapping()
+    payload, issues = payload_from_row(mapping, example_row(mapping))
+
+    assert issues == []
+    assert payload_from_row(mapping, row_from_payload(mapping, payload)) == (payload, [])

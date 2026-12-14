@@ -54,6 +54,40 @@
         <ul>{% for issue in staged.validation_errors %}<li class="ltr" lang="en"><code>{{ issue.pointer }}</code> {{ issue.message }}</li>{% endfor %}</ul>
       </div>
       {% endif %}
+
+      {% if pending %}
+      <details class="panel"{% if staged.validation_errors or failure %} open{% endif %}>
+        <summary><strong>{{ t("edit.title") }}</strong></summary>
+        <p class="meta">{{ t("edit.hint") }}</p>
+        <form class="stack" method="post" action="/console/staged/{{ staged.id }}/edit" hx-post="/console/staged/{{ staged.id }}/edit" {{ hx | safe }}>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="fields">
+            <label>{{ t("staged.competition") }} (EN)<input type="text" name="competition_name_en" lang="en" dir="ltr" value="{{ staged.competition_name_en or '' }}"></label>
+            <label>{{ t("staged.competition") }} (ع)<input type="text" name="competition_name_ar" lang="ar" dir="rtl" value="{{ staged.competition_name_ar or '' }}"></label>
+            <label>{{ t("staged.level") }}
+              <select name="competition_level">{% for level in levels %}<option value="{{ level.value }}"{% if staged.competition_level == level %} selected{% endif %}>{{ t("level." ~ level.value) }}</option>{% endfor %}</select>
+            </label>
+            <label>{{ t("staged.date") }}<input type="date" name="event_date" value="{{ staged.event_date.isoformat() if staged.event_date else '' }}"></label>
+            <label>{{ t("staged.discipline") }}
+              <select name="discipline">{% for d in disciplines %}<option value="{{ d.key }}"{% if staged.discipline_key == d.key %} selected{% endif %}>{{ t.pick(d.name_ar, d.name_en) }}</option>{% endfor %}</select>
+            </label>
+            <label>{{ t("staged.category") }}
+              <select name="category">{% for c in categories %}<option value="{{ c.key }}"{% if staged.category_key == c.key %} selected{% endif %}>{{ t.pick(c.name_ar, c.name_en) }}</option>{% endfor %}</select>
+            </label>
+            <label>{{ t("staged.round") }}
+              <select name="round">{% for r in rounds %}<option value="{{ r.value }}"{% if staged.round == r %} selected{% endif %}>{{ t("round." ~ r.value) }}</option>{% endfor %}</select>
+            </label>
+            <label>{{ t("staged.rank") }}<input type="number" name="rank" min="1" value="{{ staged.rank if staged.rank is not none else '' }}"></label>
+            <label>{{ t("enter.source_url") }}<input type="url" name="source_url" dir="ltr" value="{{ staged.source_url or '' }}"></label>
+          </div>
+          {% if columns %}
+          <h3>{{ t("staged.payload") }}</h3>
+          {% set fields = columns %}{% set values = sport_values %}{% set errors = {} %}{% include "_sport_fields.html" %}
+          {% endif %}
+          <div><button class="button secondary" type="submit">{{ t("edit.submit") }}</button></div>
+        </form>
+      </details>
+      {% endif %}
     </div>
 
     <div>
@@ -137,6 +171,35 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button class="button" type="submit">{{ t("review.publish") }}</button>
           </form>
+          {% elif current %}
+          <h3 class="spaced">{{ t("published.title") }}</h3>
+          <p><span class="chip strong">{{ t("published.status." ~ current.status.value) }}</span>
+            {% if current.id != staged.result_id %}<span class="meta">{{ t("published.corrected_since") }}</span>{% endif %}</p>
+          {% if current.status.value == "published" %}
+          <details class="spaced">
+            <summary>{{ t("published.correct") }}</summary>
+            <form class="stack" method="post" action="/console/staged/{{ staged.id }}/correct" hx-post="/console/staged/{{ staged.id }}/correct" {{ hx | safe }}>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label>{{ t("staged.rank") }}<input type="number" name="rank" min="1" value="{{ current.rank if current.rank is not none else '' }}"></label>
+              {% if current_values %}
+              {% set fields = columns %}{% set values = current_values %}{% set errors = {} %}{% include "_sport_fields.html" %}
+              {% else %}
+              <p class="meta">{{ t("published.old_schema") }}</p>
+              {% endif %}
+              <label>{{ t("review.reason") }}<textarea name="reason" required maxlength="2000">{{ form.reason or '' }}</textarea></label>
+              <div><button class="button secondary" type="submit"{% if not current_values %} disabled{% endif %}>{{ t("published.correct_submit") }}</button></div>
+            </form>
+          </details>
+          <details class="spaced">
+            <summary>{{ t("published.retract") }}</summary>
+            <form class="stack" method="post" action="/console/staged/{{ staged.id }}/retract" hx-post="/console/staged/{{ staged.id }}/retract" {{ hx | safe }}>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <p class="meta">{{ t("published.retract_hint") }}</p>
+              <label>{{ t("review.reason") }}<textarea name="reason" required maxlength="2000"></textarea></label>
+              <div><button class="button secondary" type="submit">{{ t("published.retract_submit") }}</button></div>
+            </form>
+          </details>
+          {% endif %}
           {% endif %}
         {% else %}
         <p class="meta">{{ t("review.editors_only") }}</p>
