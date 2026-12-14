@@ -81,6 +81,28 @@ def example_row(mapping: CsvMapping) -> dict[str, str]:
     return {column.name: column.example for column in mapping.columns}
 
 
+def row_from_payload(mapping: CsvMapping, payload: JsonObject) -> dict[str, str]:
+    """The sport columns of a payload, as a CSV row would write them (``payload_from_row``'s
+    reverse): what a form shows to edit. Missing values are empty strings."""
+    row: dict[str, str] = {}
+    for column in mapping.columns:
+        value: object = payload
+        for part in column.name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        row[column.name] = _written(value)
+    return row
+
+
+def _written(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ";".join(str(v) for v in value)
+    return str(value)
+
+
 def _convert(column: CsvColumn, raw: str) -> CsvValue:
     match column.type:
         case CsvType.INT:

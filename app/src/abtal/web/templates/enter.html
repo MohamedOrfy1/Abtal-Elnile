@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% set active = "enter" %}
+{% block title %}{{ t("enter.title") }}{% endblock %}
+{% macro problem(name) %}{% if errors.get(name) %}<span class="field-error ltr" lang="en">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% block main %}
+<h1>{{ t("enter.title") }}</h1>
+<p class="meta">{{ t("enter.hint") }}</p>
+{% include "_failure.html" %}
+{% if errors %}<div class="notice error" role="alert"><strong>{{ t("enter.refused") }}</strong></div>{% endif %}
+<form class="filters" method="get" action="/console/enter">
+  <label>{{ t("upload.sport") }}
+    <select name="sport">
+      {% for key in sports %}<option value="{{ key }}"{% if key == sport %} selected{% endif %}>{{ t.sport(key) }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="button secondary" type="submit">{{ t("enter.change_sport") }}</button>
+</form>
+<form class="stack" method="post" action="/console/enter">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="sport" value="{{ sport }}">
+  <div class="columns">
+    <div class="panel">
+      <h2>{{ t("enter.event") }}</h2>
+      <div class="fields">
+        <label>{{ t("staged.competition") }} (EN)<input type="text" name="competition_name_en" lang="en" dir="ltr" required value="{{ form.competition_name_en or '' }}">{{ problem("competition_name_en") }}</label>
+        <label>{{ t("staged.competition") }} (ع)<input type="text" name="competition_name_ar" lang="ar" dir="rtl" value="{{ form.competition_name_ar or '' }}"></label>
+        <label>{{ t("staged.level") }}
+          <select name="competition_level">{% for level in levels %}<option value="{{ level.value }}"{% if (form.competition_level or "national") == level.value %} selected{% endif %}>{{ t("level." ~ level.value) }}</option>{% endfor %}</select>
+        </label>
+        <label>{{ t("staged.date") }}<input type="date" name="event_date" required value="{{ form.event_date or '' }}">{{ problem("event_date") }}</label>
+        <label>{{ t("staged.discipline") }}
+          <select name="discipline" required>{% for d in disciplines %}<option value="{{ d.key }}"{% if form.discipline == d.key %} selected{% endif %}>{{ t.pick(d.name_ar, d.name_en) }}</option>{% endfor %}</select>{{ problem("discipline") }}
+        </label>
+        <label>{{ t("staged.category") }}
+          <select name="category" required>{% for c in categories %}<option value="{{ c.key }}"{% if form.category == c.key %} selected{% endif %}>{{ t.pick(c.name_ar, c.name_en) }}</option>{% endfor %}</select>{{ problem("category") }}
+        </label>
+        <label>{{ t("staged.round") }}
+          <select name="round">{% for r in rounds %}<option value="{{ r.value }}"{% if (form.round or "final") == r.value %} selected{% endif %}>{{ t("round." ~ r.value) }}</option>{% endfor %}</select>
+        </label>
+        <label>{{ t("staged.rank") }}<input type="number" name="rank" min="1" required value="{{ form.rank or '' }}">{{ problem("rank") }}</label>
+        <label>{{ t("enter.source_url") }}<input type="url" name="source_url" dir="ltr" required value="{{ form.source_url or '' }}">{{ problem("source_url") }}</label>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>{{ t("staged.athlete_as_written") }}</h2>
+      <div class="fields">
+        <label>{{ t("staged.name_ar") }}<input type="text" name="athlete_name_ar" lang="ar" dir="rtl" value="{{ form.athlete_name_ar or '' }}"></label>
+        <label>{{ t("staged.name_en") }}<input type="text" name="athlete_name_en" lang="en" dir="ltr" value="{{ form.athlete_name_en or '' }}">{{ problem("athlete_name_en") }}</label>
+        <label>{{ t("staged.birth_date") }}<input type="date" name="athlete_birth_date" value="{{ form.athlete_birth_date or '' }}">{{ problem("athlete_birth_date") }}</label>
+        <label>{{ t("staged.club") }}<input type="text" name="athlete_club" value="{{ form.athlete_club or '' }}"></label>
+      </div>
+      <h2 class="spaced">{{ t("enter.sport_fields", sport=t.sport(sport)) }}</h2>
+      {% set fields = columns %}{% set values = form %}{% include "_sport_fields.html" %}
+    </div>
+  </div>
+  <div><button class="button" type="submit">{{ t("enter.submit") }}</button></div>
+</form>
+{% endblock %}

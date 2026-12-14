@@ -249,7 +249,7 @@ The same workflow in the browser, Arabic first (right to left) with an English s
 - **Headers:** a strict Content Security Policy (scripts from the app only; HTMX 2.0.4 is vendored, checked against its npm tarball), `no-store` on pages, no framing.
 - **Design:** `docs/design-system.md`: Flag Red, ink and paper, Changa and IBM Plex Sans Arabic, no shadows or gradients, nothing moves.
 
-Not built yet in the console: corrections and retractions (the API has them), merges, editing a staged result, and starting an adapter run.
+Also in the console: entering one result by hand (**Enter a result**, its form built from the sport's CSV columns, each refused field marked), fixing a pending row (**Fix this row**), and, for editors, correcting or retracting a published result from its staged row (the latest correction is the one acted on). Not built yet in the console: merges, editing athletes, the audit log, and starting an adapter run.
 
 ## Source adapters (ADR-007)
 

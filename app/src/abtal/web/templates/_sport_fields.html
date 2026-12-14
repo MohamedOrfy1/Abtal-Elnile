@@ -1,0 +1,10 @@
+{# The sport's own fields, as its CSV template names them: `fields` (CsvColumn), `values` by name,
+   and `errors` by name when a form was refused. #}
+<div class="fields ltr" lang="en">
+  {% for column in fields %}
+  <label><code>{{ column.name }}</code>{% if column.description %} <span class="meta">{{ column.description }}</span>{% endif %}
+    <input type="text" name="{{ column.name }}" value="{{ values.get(column.name, '') }}" placeholder="{{ column.example }}"{% if column.required %} required{% endif %}>
+    {% if errors and errors.get(column.name) %}<span class="field-error">{{ errors[column.name] }}</span>{% endif %}
+  </label>
+  {% endfor %}
+</div>
