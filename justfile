@@ -127,7 +127,7 @@ image-check tag="abtal:dev": (image tag) up
     plugins=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sports)))' 2>/dev/null | tail -n1)
     test "$plugins" = "fencing,pentathlon,squash,swimming" && echo "plug-ins installed: $plugins"
     sources=$(docker run --rm --entrypoint python {{tag}} -c 'from abtal.sports.registry import load_registry; print(",".join(sorted(load_registry().sources)))' 2>/dev/null | tail -n1)
-    test "$sources" = "wikipedia_squash" && echo "source plug-ins installed: $sources"
+    test "$sources" = "uipm,wikipedia_squash" && echo "source plug-ins installed: $sources"
     docker run --rm "${stack[@]}" {{tag}} migrate >/dev/null && echo "migrate ran against the stack"
     docker run --rm "${stack[@]}" {{tag}} reindex >/dev/null && echo "reindex rebuilt the search index"
     probe api

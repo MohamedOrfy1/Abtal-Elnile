@@ -1,0 +1,25 @@
+[project]
+name = "abtal-source-uipm"
+version = "0.1.0"
+description = "Modern pentathlon results for Abtal El Nile from UIPM World Pentathlon's event pages."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "abtal",
+    "selectolax>=1.0.2",
+]
+
+[project.entry-points."abtal.sources"]
+uipm = "abtal_source_uipm:plugin"
+
+[project.entry-points."abtal.contract_fixtures"]
+uipm = "abtal_source_uipm.fixtures:FIXTURES"
+
+[tool.uv.sources]
+abtal = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abtal_source_uipm"]
