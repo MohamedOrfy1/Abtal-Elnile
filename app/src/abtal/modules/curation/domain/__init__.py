@@ -699,3 +699,27 @@ def split_name(full: str | None) -> tuple[str, str] | None:
     if len(words) < 2:  # noqa: PLR2004
         return None
     return words[0], " ".join(words[1:])
+
+
+# ---------------------------------------------------------------- the audit log (US-14)
+
+
+@dataclass(frozen=True)
+class AuditFilter:
+    entity_type: str | None = None  # "staged_result", "result", "athlete", "ingestion_batch"
+    entity_id: str | None = None
+    actor: str | None = None  # the actor's id: a Keycloak subject, or "adapter:uipm"
+    since: datetime | None = None  # inclusive
+    until: datetime | None = None  # exclusive
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    id: int
+    at: datetime
+    actor: Mapping[str, object]  # {type, id, role}
+    action: str  # "staged_result.verified"
+    entity_type: str
+    entity_id: str
+    before: Mapping[str, object] | None
+    after: Mapping[str, object] | None
