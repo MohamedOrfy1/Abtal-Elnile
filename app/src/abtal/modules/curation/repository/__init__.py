@@ -26,6 +26,7 @@ from sqlalchemy import (
     Table,
     Text,
     Uuid,
+    cast,
     func,
     select,
     update,
@@ -43,6 +44,7 @@ from abtal.modules.curation.domain import (
     MatchStatus,
     ReviewStatus,
     SkippedRow,
+    SourceGroup,
     StagedFilter,
     StagedResult,
 )
@@ -361,20 +363,94 @@ async def list_staged(
     session: AsyncSession, filters: StagedFilter, *, limit: int, after: UUID | None
 ) -> list[StagedResult]:
     """Oldest first (UUIDv7 order), ``limit`` rows after the ``after`` cursor."""
-    query = select(staged_result).order_by(staged_result.c.id).limit(limit)
+    query = select(staged_result).where(*_filtered(filters)).order_by(staged_result.c.id)
     if after is not None:
         query = query.where(staged_result.c.id > after)
-    if filters.batch_id is not None:
-        query = query.where(staged_result.c.batch_id == filters.batch_id)
-    if filters.review_status is not None:
-        query = query.where(staged_result.c.review_status == filters.review_status.value)
-    if filters.match_status is not None:
-        query = query.where(staged_result.c.match_status == filters.match_status.value)
-    if filters.sport_key is not None:
-        query = query.where(staged_result.c.sport_key == filters.sport_key)
-    rows = (await session.execute(query)).mappings().all()
+    rows = (await session.execute(query.limit(limit))).mappings().all()
     candidates = await candidates_of(session, [row["id"] for row in rows])
     return [_staged(row, candidates.get(row["id"], ())) for row in rows]
+
+
+def _filtered(filters: StagedFilter) -> list[Any]:
+    found: list[Any] = []
+    if filters.batch_id is not None:
+        found.append(staged_result.c.batch_id == filters.batch_id)
+    if filters.review_status is not None:
+        found.append(staged_result.c.review_status == filters.review_status.value)
+    if filters.match_status is not None:
+        found.append(staged_result.c.match_status == filters.match_status.value)
+    if filters.sport_key is not None:
+        found.append(staged_result.c.sport_key == filters.sport_key)
+    if filters.athlete_external_id is not None:
+        found.append(staged_result.c.athlete_external_id == filters.athlete_external_id)
+    return found
+
+
+async def unmatched_with_source(session: AsyncSession, filters: StagedFilter) -> list[StagedResult]:
+    """Pending rows that carry a source ID and have no athlete yet, oldest first: what "create
+    athletes from source IDs" works through."""
+    query = (
+        select(staged_result)
+        .where(
+            *_filtered(filters),
+            staged_result.c.athlete_external_id.is_not(None),
+            staged_result.c.review_status == ReviewStatus.PENDING.value,
+            staged_result.c.match_status.in_(
+                [MatchStatus.UNMATCHED.value, MatchStatus.SUGGESTED.value]
+            ),
+        )
+        .order_by(staged_result.c.id)
+    )
+    return [_staged(row) for row in (await session.execute(query)).mappings()]
+
+
+async def approval_candidates(session: AsyncSession, filters: StagedFilter) -> list[StagedResult]:
+    """Pending and verified rows under the filters, oldest first: what "approve all" considers."""
+    query = (
+        select(staged_result)
+        .where(
+            *_filtered(filters),
+            staged_result.c.review_status.in_(
+                [ReviewStatus.PENDING.value, ReviewStatus.VERIFIED.value]
+            ),
+        )
+        .order_by(staged_result.c.id)
+    )
+    return [_staged(row) for row in (await session.execute(query)).mappings()]
+
+
+async def source_groups(session: AsyncSession, filters: StagedFilter) -> list[SourceGroup]:
+    """Pending rows grouped by source athlete, the largest group first."""
+    key = func.coalesce(staged_result.c.athlete_external_id, staged_result.c.athlete_name_en)
+    unmatched = staged_result.c.match_status.in_(
+        [MatchStatus.UNMATCHED.value, MatchStatus.SUGGESTED.value]
+    )
+    query = (
+        select(
+            key.label("key"),
+            staged_result.c.athlete_external_id.label("external_id"),
+            func.min(staged_result.c.athlete_name_en).label("name_en"),
+            func.min(staged_result.c.athlete_name_ar).label("name_ar"),
+            func.count().label("rows"),
+            func.count().filter(unmatched).label("unmatched"),
+            func.min(cast(staged_result.c.athlete_id, Text)).label("athlete_id"),
+        )
+        .where(*_filtered(filters), staged_result.c.review_status == ReviewStatus.PENDING.value)
+        .group_by(key, staged_result.c.athlete_external_id)
+        .order_by(func.count().desc(), key)
+    )
+    return [
+        SourceGroup(
+            key=row["key"] or "",
+            external_id=row["external_id"],
+            name_en=row["name_en"],
+            name_ar=row["name_ar"],
+            rows=row["rows"],
+            unmatched=row["unmatched"],
+            athlete_id=UUID(row["athlete_id"]) if row["athlete_id"] else None,
+        )
+        for row in (await session.execute(query)).mappings()
+    ]
 
 
 async def unmatched_with_external_id(
