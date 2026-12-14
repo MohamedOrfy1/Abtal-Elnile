@@ -105,7 +105,7 @@ What every HTTP process does:
 ```sh
 just migrate                    # upgrade the local database
 just migration "add results"    # autogenerate the next migration (m0003_add_results.py)
-just contracts                  # regenerate contracts/openapi.yaml from the routes (CI fails if stale)
+just contracts                  # regenerate contracts/openapi.yaml and contracts/plugins/ (CI fails if stale)
 just image                      # build the image
 just image-check                # build it and run every mode against the local stack
 ```
@@ -272,7 +272,7 @@ That fetches from Wikipedia for real: one page per season, five seconds apart. T
 
 Sports and data sources are plug-ins (ADR-001): separate packages under `app/plugins/`, found through Python entry points when a process starts. The kernel in `app/src/abtal/sports/` defines what they must provide and checks them.
 
-- **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
+- **Contracts** (`sports/contracts.py`): `SportPlugin` (schemas, validation, performance, seasons, ranking, records, CSV mapping) and `SourcePlugin` (plan, fetch, parse), version 1. Version 1 is frozen: `contracts/plugins/contract.v1.json` records its surface and a unit test fails if the module drifts from it, so a breaking change has to become version 2. Plug-ins exchange plain dataclasses and stay pure: no database, and no network except `fetch` through the runner's client.
 - **Start-up checks** (`sports/registry.py`): every mode loads the registry first. A plug-in with a bad key, an unsupported contract version, invalid JSON Schemas or a CSV mapping for the wrong schema version stops start-up, and the log line `plugins.invalid` lists every problem.
 - **Contract suite** (`app/tests/contract/plugins/`): runs against every installed plug-in plus an example sport and source kept in the tests. Valid and invalid fixtures, every schema version, best-first ordering, a property test (Hypothesis) that ranking ignores input order, the CSV template's example row, and saved source pages parsed without network.
 

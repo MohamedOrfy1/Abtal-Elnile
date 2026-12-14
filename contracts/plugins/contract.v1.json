@@ -1,0 +1,278 @@
+{
+  "module": "abtal.sports.contracts",
+  "names": {
+    "SPORT_CONTRACT_VERSION": {
+      "kind": "constant",
+      "value": 1
+    },
+    "SOURCE_CONTRACT_VERSION": {
+      "kind": "constant",
+      "value": 1
+    },
+    "JsonObject": {
+      "kind": "type_alias",
+      "value": "dict[str, Any]"
+    },
+    "Direction": {
+      "kind": "enum",
+      "values": {
+        "HIGHER_IS_BETTER": "higher_is_better",
+        "LOWER_IS_BETTER": "lower_is_better"
+      }
+    },
+    "Performance": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "value": "int | float",
+        "unit": "str",
+        "direction": "Direction"
+      },
+      "methods": {
+        "beats": "(self, other: Self) -> bool",
+        "sort_key": "(self) -> int | float"
+      }
+    },
+    "CompetitionLevel": {
+      "kind": "enum",
+      "values": {
+        "LOCAL": "local",
+        "NATIONAL": "national",
+        "CONTINENTAL": "continental",
+        "WORLD": "world"
+      }
+    },
+    "EventRound": {
+      "kind": "enum",
+      "values": {
+        "HEAT": "heat",
+        "SEMI": "semi",
+        "FINAL": "final",
+        "DRAW": "draw"
+      }
+    },
+    "Gender": {
+      "kind": "enum",
+      "values": {
+        "MEN": "m",
+        "WOMEN": "f",
+        "MIXED": "mixed"
+      }
+    },
+    "DisciplineSpec": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "key": "str",
+        "name_ar": "str",
+        "name_en": "str"
+      }
+    },
+    "CategorySpec": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "key": "str",
+        "name_ar": "str",
+        "name_en": "str",
+        "gender": "Gender",
+        "age_group": "str",
+        "weight_class": "str | None = None"
+      }
+    },
+    "ValidationIssue": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "pointer": "str",
+        "message": "str"
+      }
+    },
+    "RankingKey": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "sport": "str",
+        "discipline": "str",
+        "category": "str",
+        "season": "str"
+      }
+    },
+    "RankingInput": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "athlete_id": "UUID",
+        "result_id": "UUID",
+        "performance": "Performance",
+        "achieved_on": "date",
+        "competition_level": "CompetitionLevel = CompetitionLevel.NATIONAL",
+        "payload": "JsonObject = dict()",
+        "schema_version": "int = 1"
+      }
+    },
+    "RankedEntry": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "rank": "int",
+        "athlete_id": "UUID",
+        "best_result_id": "UUID",
+        "performance": "Performance"
+      }
+    },
+    "CsvType": {
+      "kind": "enum",
+      "values": {
+        "INT": "int",
+        "FLOAT": "float",
+        "STR": "str",
+        "BOOL": "bool",
+        "INT_LIST": "int_list"
+      }
+    },
+    "CsvColumn": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "name": "str",
+        "type": "CsvType",
+        "required": "bool",
+        "example": "str",
+        "description": "str = ''"
+      }
+    },
+    "CsvMapping": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "schema_version": "int",
+        "columns": "tuple[CsvColumn, ...]",
+        "example_discipline": "str"
+      }
+    },
+    "RateLimit": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "requests": "int",
+        "per_seconds": "float"
+      }
+    },
+    "FetchTask": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "url": "str",
+        "kind": "str",
+        "external_id": "str | None = None"
+      }
+    },
+    "RawDocument": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "url": "str",
+        "status": "int",
+        "content_type": "str",
+        "body": "bytes",
+        "fetched_at": "datetime"
+      }
+    },
+    "AthleteIn": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "name_en": "str | None = None",
+        "name_ar": "str | None = None",
+        "birth_date": "date | None = None",
+        "nation": "str | None = None",
+        "club": "str | None = None",
+        "external_id": "str | None = None"
+      }
+    },
+    "EventIn": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "competition_name_en": "str",
+        "event_date": "date",
+        "discipline": "str",
+        "category": "str",
+        "competition_name_ar": "str | None = None",
+        "city": "str | None = None",
+        "country": "str | None = None",
+        "competition_level": "CompetitionLevel = CompetitionLevel.NATIONAL",
+        "round": "EventRound = EventRound.FINAL"
+      }
+    },
+    "StagedResultIn": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "external_key": "str",
+        "source_url": "str",
+        "event": "EventIn",
+        "athlete": "AthleteIn",
+        "rank": "int | None",
+        "payload": "JsonObject",
+        "schema_version": "int"
+      }
+    },
+    "StagedMatchIn": {
+      "kind": "dataclass",
+      "frozen": true,
+      "fields": {
+        "external_key": "str",
+        "source_url": "str",
+        "event": "EventIn",
+        "round": "str",
+        "order_in_round": "int",
+        "sides": "tuple[AthleteIn, AthleteIn]",
+        "winner_side": "Optional[Literal[1, 2]]",
+        "payload": "JsonObject",
+        "schema_version": "int"
+      }
+    },
+    "PoliteClient": {
+      "kind": "protocol",
+      "runtime_checkable": false,
+      "members": {
+        "get": "(self, url: str) -> RawDocument"
+      }
+    },
+    "SportPlugin": {
+      "kind": "protocol",
+      "runtime_checkable": true,
+      "members": {
+        "key": "property -> str",
+        "contract_version": "property -> int",
+        "disciplines": "property -> Sequence[DisciplineSpec]",
+        "categories": "property -> Sequence[CategorySpec]",
+        "schemas": "property -> Mapping[int, JsonObject]",
+        "current_schema_version": "property -> int",
+        "match_schemas": "property -> Mapping[int, JsonObject] | None",
+        "validate": "(self, payload: JsonObject, schema_version: int, discipline: str) -> list[ValidationIssue]",
+        "validate_match": "(self, payload: JsonObject, schema_version: int) -> list[ValidationIssue]",
+        "performance": "(self, payload: JsonObject, schema_version: int) -> Performance | None",
+        "season_of": "(self, event_date: date) -> str",
+        "rank": "(self, entries: Iterable[RankingInput], key: RankingKey) -> list[RankedEntry]",
+        "is_record": "(self, candidate: RankingInput, current: RankingInput | None) -> bool",
+        "csv_mapping": "(self) -> CsvMapping"
+      }
+    },
+    "SourcePlugin": {
+      "kind": "protocol",
+      "runtime_checkable": true,
+      "members": {
+        "key": "property -> str",
+        "sport_key": "property -> str",
+        "contract_version": "property -> int",
+        "rate_limit": "property -> RateLimit",
+        "plan": "(self, since: date, until: date) -> Iterable[FetchTask]",
+        "fetch": "(self, task: FetchTask, http: PoliteClient) -> RawDocument",
+        "parse": "(self, doc: RawDocument) -> Iterable[StagedResultIn | StagedMatchIn]"
+      }
+    }
+  }
+}
