@@ -141,7 +141,7 @@ These targets are what the architecture and load tests are judged against. They 
 | Throughput | Sustained public read load on the demo cluster | 500 requests/s, error rate < 0.1% |
 | Freshness | Published result visible in rankings, records, search and the API | < 60 s (eventual consistency) |
 | Import | Bulk CSV import, validated and staged | 10,000 rows in < 2 min |
-| Availability | Public read path, monthly | 99% overall (home server); cached public pages stay available through Cloudflare while the server is offline |
+| Availability | Public read path, monthly | 99% overall (one free cloud VM, ADR-012); cached public pages stay available through Cloudflare while the server is offline |
 | Data safety | Database backups | Daily snapshots plus WAL archiving; RPO ≤ 15 min, RTO ≤ 1 h, restore tested |
 | Security | Curator access | OIDC login, JWT access tokens, role-based access, MFA for Editors |
 | Security | Public surface | OWASP Top 10 covered, rate limiting, input validation, no personal data beyond public sporting facts |

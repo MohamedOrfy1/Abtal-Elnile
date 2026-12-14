@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Mohamed Orfy
 
-One monorepo holds the app, plug-ins, contracts, Kubernetes manifests and infrastructure code. Every production change, code or config, is a Git commit that CI checks and Argo CD applies to the laptop's k3s cluster.
+One monorepo holds the app, plug-ins, contracts, Kubernetes manifests and infrastructure code. Every production change, code or config, is a Git commit that CI checks and Argo CD applies to the server's k3s cluster (an Oracle Cloud Always Free Arm VM, ADR-012).
 
 ## Repository layout
 
@@ -54,13 +54,13 @@ One repository keeps a change to code, contract and manifests in a single pull r
 
 ## Environments
 
-Three environments; there is no staging cluster, because the laptop has no memory to spare for a second copy.
+Three environments; there is no staging cluster. The server (ADR-012: an Oracle Cloud Always Free Arm VM, 4 OCPUs and 24 GB) could hold a staging namespace, but v1 doesn't need one.
 
 | Environment | Where | How it runs | Used for |
 | --- | --- | --- | --- |
 | Local | Your development machine | App on the host with `uv run` and hot reload; Postgres, RabbitMQ, Redis, Meilisearch and Keycloak from `compose.yaml` | Day-to-day coding, quick manual checks |
 | CI | GitHub Actions runners | Testcontainers start real Postgres and RabbitMQ per test session; the full compose stack runs for end-to-end tests; manifests are rendered and validated with kubeconform | Every pull request and every merge |
-| Production | The laptop, k3s | Argo CD applies `deploy/` from `main` | The public site and the demo |
+| Production | The Oracle Cloud Arm VM, k3s (ADR-012) | Argo CD applies `deploy/` from `main` | The public site and the demo |
 
 Without staging, safety comes from three things: contract and end-to-end tests in CI, backward-compatible database migrations (expand, then contract, never both in one release), and one-command rollback by reverting the tag commit.
 
@@ -68,11 +68,11 @@ Without staging, safety comes from three things: contract and end-to-end tests i
 
 &#91;embedded content: CI/CD · 4 checks per pull request, 5 steps per release\]
 
-Nothing in CI holds credentials for the laptop: Argo CD pulls from Git, so the cluster is never exposed to GitHub. Rollback is `git revert` of the tag commit. A failed smoke test marks the Argo CD app Degraded and alerts.
+Nothing in CI holds credentials for the server: Argo CD pulls from Git, so the cluster is never exposed to GitHub. Rollback is `git revert` of the tag commit. A failed smoke test marks the Argo CD app Degraded and alerts.
 
 ## Cluster layout
 
-Requests reserve memory; limits cap it. The requests add up to about 4.7 GB with an adapter run and a migration in flight, leaving room for the OS, k3s and load-test spikes on the 8 GB laptop.
+Requests reserve memory; limits cap it. The requests add up to about 4.7 GB with an adapter run and a migration in flight, leaving ample room for the OS, k3s and load-test spikes on the 24 GB server. Requests stay small and measured anyway, so the load and chaos results mean something.
 
 | Namespace | Workload | Kind | Replicas | Request (CPU, memory) | Limit (memory) |
 | --- | --- | --- | --- | --- | --- |
@@ -109,15 +109,15 @@ The Sealed Secrets private key is the one secret that cannot be rebuilt from Git
 
 ## Server setup
 
-From a blank laptop to a running site. Steps 3 to 7 are automated; rerunning them is safe.
+From an empty Oracle Cloud account to a running site (ADR-012). Steps 2 to 8 are automated; rerunning them is safe.
 
-1. **BIOS and hardware.** Enable "power on after AC loss" if offered, set a battery charge limit of 60–80% if the vendor tool allows it, clean the fan, use wired Ethernet.
-2. **OS.** Install Ubuntu Server 24.04 LTS (no desktop), create an admin user, add your SSH public key.
-3. **`ansible-playbook base.yml`**: packages, time sync, lid-close and sleep disabled, swap off (k3s prefers it), log rotation, node\_exporter.
-4. **`ansible-playbook hardening.yml`**: SSH keys only and no root login, UFW allowing SSH from the home network only, fail2ban, automatic security updates.
-5. **`ansible-playbook k3s.yml`**: single-node k3s with Traefik, local-path storage on the SSD, kubeconfig fetched to your machine.
-6. **`terraform apply`** (in `infra/terraform`): DNS records, the tunnel, cache rules, R2 buckets, Grafana Cloud stack. Outputs the tunnel token, which you seal into `deploy/`.
-7. **`ansible-playbook argocd-bootstrap.yml`**: installs Argo CD and the app-of-apps, then restores the Sealed Secrets key (or generates and exports a new one on first setup). From here Argo CD installs everything else from Git.
+1. **Accounts (by hand, once).** An Oracle Cloud account (a payment card is asked for verification; pick a home region near Egypt, it can't be changed), an OCI API key for Terraform, and the Cloudflare, R2 and Grafana Cloud tokens. They go in a local `terraform.tfvars` that is never committed.
+2. **`terraform apply`** (in `infra/terraform`): the OCI network (VCN, public subnet, a security list allowing SSH from your address only) and the `VM.Standard.A1.Flex` instance (4 OCPUs, 24 GB, Ubuntu 24.04 aarch64, your SSH key); then DNS records, the tunnel, cache rules, R2 buckets (including Terraform's own state) and the Grafana Cloud stack. Outputs the server's address and the tunnel token, which you seal into `deploy/`. If Oracle has no Arm capacity, rerun later or in another availability domain.
+3. **`ansible-playbook base.yml`**: packages, time sync, swap off (k3s prefers it), log rotation, node\_exporter.
+4. **`ansible-playbook hardening.yml`**: SSH keys only and no root login, UFW allowing SSH from your address only (as the security list does), fail2ban, automatic security updates.
+5. **`ansible-playbook k3s.yml`**: single-node k3s with Traefik, local-path storage on the boot volume, kubeconfig fetched to your machine.
+6. **`ansible-playbook argocd-bootstrap.yml`**: installs Argo CD and the app-of-apps, then restores the Sealed Secrets key (or generates and exports a new one on first setup). From here Argo CD installs everything else from Git.
+7. **Images.** CI publishes every image for `linux/arm64` and `linux/amd64`; the first sync confirms each third-party image runs on arm64.
 8. **Check.** `kubectl get applications -n argocd` shows every app Synced and Healthy; the public URL answers through Cloudflare.
 
 ## Monitoring
@@ -134,7 +134,7 @@ SLOs come from the PRD; alerts fire on the symptoms a user would notice, plus th
 | Dead-letter queues | Alert on any message | RabbitMQ metrics |
 | Adapter runs | Alert after 2 failed runs in a row for one source | Kubernetes Job metrics |
 | Backups | Alert if the last archived WAL is older than 15 min, or the weekly restore test fails | CloudNativePG metrics, restore job status |
-| Laptop health | Alert above 85% disk, 90% memory, or 85 °C CPU temperature | node\_exporter (hwmon) |
+| Server health | Alert above 85% disk or 90% memory, and if the VM looks idle by Oracle's reclamation rule (ADR-012) for 3 days | node\_exporter |
 
 ## Testing strategy
 
@@ -144,7 +144,7 @@ SLOs come from the PRD; alerts fire on the symptoms a user would notice, plus th
 | Integration | Repositories, unit of work, outbox and inbox, relay, consumers, migrations up and down | pytest + Testcontainers (Postgres, RabbitMQ) | Every pull request |
 | Contract | Plug-in contract suite, OpenAPI diff (oasdiff), Schemathesis, event schema validation | See the API & Contracts doc | Every pull request |
 | End-to-end | CSV import → match → verify → publish → ranking, record and search updated → public page shows it | pytest + httpx against the compose stack | Every pull request |
-| Load | Browse profiles, search, rankings; target 500 requests/s with p95 < 150 ms | k6, run from a second machine on the home network and through Cloudflare | Week 4, then before each demo |
+| Load | Browse profiles, search, rankings; target 500 requests/s with p95 < 150 ms | k6, run on the VM against the in-cluster service, and from outside through Cloudflare | Week 4, then before each demo |
 | Chaos | Kill the worker mid-import, kill the relay, stop RabbitMQ for 5 min, restart Postgres; assert no lost or duplicated results | Scripted kubectl actions + assertions | Week 4, recorded for the README |
 
 Coverage targets: 90% for domain code and plug-ins, 80% overall. CI reports coverage from day one and blocks merges below those numbers from week 3.
@@ -156,11 +156,11 @@ Coverage targets: 90% for domain code and plug-ins, 80% overall. CI reports cove
 | A pod or worker crashes | None | Kubernetes restarts it; queued events and outbox rows are processed after restart |
 | Bad deploy | None | `git revert` the tag commit; Argo CD rolls back within its sync interval. Migrations are expand-only, so old code still runs on the new schema |
 | Postgres data corrupted or deleted by mistake | Up to the chosen recovery point | CloudNativePG point-in-time recovery from R2 into a new cluster, then switch the app's database secret |
-| Laptop disk or laptop dies | ≤ 15 min of writes | On any machine: steps 2–7 of Server setup, restoring the Sealed Secrets key; the Postgres cluster bootstraps from the R2 backup. Target: site back within 1 hour |
-| Home power or internet cut | None | Cloudflare keeps serving cached pages; the cluster resumes on power-up (k3s and all workloads start automatically) |
+| The VM or its disk is lost, or Oracle reclaims it | ≤ 15 min of writes | Steps 2–8 of Server setup on a new VM (or on the Hetzner fallback, ADR-012), restoring the Sealed Secrets key; the Postgres cluster bootstraps from the R2 backup. Target: site back within 1 hour |
+| The VM restarts (maintenance or a crash) | None | Cloudflare keeps serving cached pages; k3s and all workloads start automatically when it comes back |
 | Meilisearch or Redis lost | None | Both are rebuilt: a reindex job replays from Postgres; Redis starts empty, which signs curators out of the console (their sessions live there) |
 
-The full laptop-loss drill is rehearsed once in week 4 on a spare VM and timed for the README.
+The full server-loss drill is rehearsed once on a second VM and timed for the README.
 
 ## Build order
 
