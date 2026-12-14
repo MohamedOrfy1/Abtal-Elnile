@@ -111,6 +111,14 @@ class AthleteNames:
         names = [(self.full_ar, NameLang.AR), (self.full_en, NameLang.EN)]
         return [(name, lang) for name, lang in names if name]
 
+    def filled_from(self, other: "AthleteNames") -> "AthleteNames":
+        """These names, with a language they lack taken whole from ``other``."""
+        use_other_ar = not self.full_ar and other.full_ar
+        use_other_en = not self.full_en and other.full_en
+        arabic = other if use_other_ar else self
+        english = other if use_other_en else self
+        return AthleteNames(arabic.given_ar, arabic.family_ar, english.given_en, english.family_en)
+
     def cleaned(self) -> "AthleteNames":
         def clean(value: str | None) -> str | None:
             return " ".join(value.split()) or None if value else None
@@ -170,6 +178,20 @@ class Affiliation:
     sport_key: str
     valid_from: date
     valid_to: date | None  # None: still current
+
+    def clashes_with(self, other: "Affiliation") -> bool:
+        """Held at once for the same sport and kind (two clubs at a time): one athlete can't."""
+        if (self.sport_key, self.organization_type) != (other.sport_key, other.organization_type):
+            return False
+        ends, other_ends = self.valid_to or date.max, other.valid_to or date.max
+        return self.valid_from < other_ends and other.valid_from < ends
+
+
+@dataclass(frozen=True)
+class MergeSummary:
+    external_ids_moved: int
+    affiliations_moved: int
+    affiliations_dropped: tuple[UUID, ...]  # the duplicate's, clashing with the survivor's own
 
 
 @dataclass(frozen=True)

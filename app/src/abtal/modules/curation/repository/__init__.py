@@ -29,9 +29,10 @@ from sqlalchemy import (
     cast,
     func,
     select,
+    text,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from abtal.modules.curation.domain import (
@@ -108,6 +109,8 @@ staged_result = Table(
     Column("review_status", Text, nullable=False, index=True),
     Column("entered_by", Text, nullable=False),
     Column("verified_by", Text),
+    # Who changed the row before review (PATCH): none of them may verify it either.
+    Column("edited_by", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     Column("rejection_reason", Text),
     Column("result_id", Uuid, ForeignKey("result.id")),
     # The stored page an adapter read the row from (competitions' source_document).
@@ -125,6 +128,9 @@ staged_result = Table(
     ),
     # Whoever entered a staged result cannot verify it (CLAUDE.md invariant).
     CheckConstraint("verified_by IS NULL OR verified_by <> entered_by", name="four_eyes"),
+    CheckConstraint(
+        "verified_by IS NULL OR NOT (verified_by = ANY (edited_by))", name="four_eyes_after_edits"
+    ),
     CheckConstraint(
         "review_status NOT IN ('verified', 'published') OR verified_by IS NOT NULL",
         name="verified_has_verifier",
@@ -280,6 +286,7 @@ def _staged_values(item: StagedResult) -> dict[str, Any]:
         "review_status": item.review_status.value,
         "entered_by": item.entered_by,
         "verified_by": item.verified_by,
+        "edited_by": list(item.edited_by),
         "rejection_reason": item.rejection_reason,
         "result_id": item.result_id,
         "source_document_id": item.source_document_id,
@@ -317,6 +324,7 @@ def _staged(row: RowMapping, candidates: tuple[Candidate, ...] = ()) -> StagedRe
         review_status=ReviewStatus(row["review_status"]),
         entered_by=row["entered_by"],
         verified_by=row["verified_by"],
+        edited_by=tuple(row["edited_by"] or ()),
         rejection_reason=row["rejection_reason"],
         result_id=row["result_id"],
         candidates=candidates,
@@ -455,6 +463,22 @@ async def source_groups(session: AsyncSession, filters: StagedFilter) -> list[So
     ]
 
 
+async def repoint_staged(session: AsyncSession, from_id: UUID, into_id: UUID) -> list[UUID]:
+    """Staged results still under review that name the merged athlete now name the survivor."""
+    rows = await session.execute(
+        update(staged_result)
+        .where(
+            staged_result.c.athlete_id == from_id,
+            staged_result.c.review_status.in_(
+                [ReviewStatus.PENDING.value, ReviewStatus.VERIFIED.value]
+            ),
+        )
+        .values(athlete_id=into_id, updated_at=func.now())
+        .returning(staged_result.c.id)
+    )
+    return list(rows.scalars())
+
+
 async def unmatched_with_external_id(
     session: AsyncSession, external_id: str, *, except_id: UUID
 ) -> list[StagedResult]:
@@ -507,6 +531,29 @@ async def save_review(session: AsyncSession, item: StagedResult) -> None:
             verified_by=item.verified_by,
             rejection_reason=item.rejection_reason,
             result_id=item.result_id,
+            updated_at=func.now(),
+        )
+    )
+
+
+async def save_details(session: AsyncSession, item: StagedResult) -> None:
+    """Store an edit: the event and result fields, the problems found again, and who edited."""
+    await session.execute(
+        update(staged_result)
+        .where(staged_result.c.id == item.id)
+        .values(
+            source_url=item.source_url,
+            competition_name_en=item.competition_name_en,
+            competition_name_ar=item.competition_name_ar,
+            competition_level=item.competition_level.value,
+            event_date=item.event_date,
+            discipline_key=item.discipline_key,
+            category_key=item.category_key,
+            round=item.round.value,
+            rank=item.rank,
+            payload=item.payload,
+            validation_errors=_issues_json(item.validation_errors),
+            edited_by=list(item.edited_by),
             updated_at=func.now(),
         )
     )
