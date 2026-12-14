@@ -17,7 +17,7 @@ Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, 
 - Transactional outbox → relay → RabbitMQ → idempotent consumers with an `inbox` table, DLQs (ADR-005).
 - Meilisearch for search with our own Arabic name normalizer (ADR-006).
 - Source adapters run as Kubernetes CronJobs (ADR-007).
-- Production: single-node k3s, Cloudflare Tunnel, Ansible + Terraform, Argo CD GitOps (ADR-008), on an Oracle Cloud Always Free Arm VM (4 OCPUs, 24 GB; ADR-012, which replaced the home laptop). Images must build for arm64 and amd64. Keep resource requests small and measured.
+- Production: single-node k3s, Cloudflare Tunnel, Ansible + Terraform, Argo CD GitOps (ADR-008), on one VM that can move between providers (ADR-013: first Azure for Students credit; ADR-012's Oracle plan needed a credit card). Images build for arm64 and amd64. Memory budget is 8 GB: keep resource requests small and measured.
 - Postgres via CloudNativePG, WAL backups to Cloudflare R2 (ADR-009). Keycloak OIDC for curators (ADR-010). OpenTelemetry → Grafana Cloud (ADR-011).
 
 ## Module rules
@@ -77,6 +77,6 @@ Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, 
 15. Fencing and pentathlon plug-ins, pentathlon with the UIPM source; freeze plug-in contract v1.
 15d. Curator bulk actions: create athletes from source IDs, approve all (US-15b), keeping four eyes per row.
 15e. The UIPM source: a source's parse may yield links to follow (additive to contract v1).
-16. Production on the Oracle Cloud Arm VM (ADR-012): multi-arch images, Terraform (OCI, Cloudflare, R2, Grafana), Ansible, k3s, Argo CD, Cloudflare Tunnel; load and chaos tests.
+16. Production on one host-portable VM, first on Azure for Students (ADR-013): multi-arch images, Terraform (a host module per provider, Cloudflare, backup bucket, Grafana), Ansible, k3s, Argo CD, Cloudflare Tunnel; load and chaos tests.
 
 Work one step per branch and pull request. Keep commits small and descriptive.

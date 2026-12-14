@@ -18,7 +18,7 @@ Public pages and the API read only the read models, so they stay fast and keep w
 
 ## ADR index
 
-Twelve ADRs. ADR-012 (December 2026) replaced the host in ADR-008: the home laptop became unavailable, so production runs on an Oracle Cloud Always Free Arm VM. Everything else in ADR-008 stands.
+Thirteen ADRs. The production host has moved twice, each time by a new ADR, and everything else in ADR-008 stands: the home laptop became unavailable (ADR-012, Oracle Cloud), then Oracle's sign-up needed a credit card the developer doesn't have, so production starts on Azure for Students credit on a host-portable setup (ADR-013).
 
 | ADR | Decision | Status |
 | --- | --- | --- |
@@ -33,7 +33,8 @@ Twelve ADRs. ADR-012 (December 2026) replaced the host in ADR-008: the home lapt
 | ADR-009 | Postgres run by CloudNativePG, with WAL backups to Cloudflare R2 | Accepted |
 | ADR-010 | Curator sign-in through Keycloak (OIDC, roles, MFA) | Accepted |
 | ADR-011 | OpenTelemetry for traces, metrics and logs, sent to Grafana Cloud's free tier | Accepted |
-| ADR-012 | Production on an Oracle Cloud Always Free Arm VM (4 OCPUs, 24 GB) in place of the laptop; images built for arm64 and amd64 | Accepted |
+| ADR-012 | Production on an Oracle Cloud Always Free Arm VM (4 OCPUs, 24 GB) in place of the laptop; images built for arm64 and amd64 | Superseded by ADR-013 (host); multi-arch images stand |
+| ADR-013 | A host-portable single VM, starting on Azure for Students credit; moving host is the disaster-recovery procedure | Accepted |
 
 ## Application ADRs
 
@@ -204,7 +205,7 @@ Memory budget (estimates, to be measured in week 4):
 
 ### ADR-012: Production on an Oracle Cloud Always Free Arm VM
 
-**Status.** Accepted, December 2026. Supersedes ADR-008's choice of host.
+**Status.** Accepted, December 2026. Supersedes ADR-008's choice of host. Its own choice of host is superseded by ADR-013 (Oracle's sign-up needs a credit card); its multi-arch images and the rest stand. Kept as written for the record.
 
 **Context.** The home laptop ADR-008 was sized for is no longer available. The project still needs a public deployment at little or no cost, and keeping the rest of ADR-008 (single-node k3s, Cloudflare Tunnel, Ansible and Terraform, Argo CD) keeps the platform story the project is built to show. Options weighed: Oracle Cloud Always Free, a small paid VPS, managed platforms, managed Kubernetes on sign-up credits, and no public deployment.
 
@@ -234,3 +235,30 @@ Memory budget (estimates, to be measured in week 4):
 - **One vendor, one VM, one disk:** a lost VM is recovered as ADR-008 planned for the laptop: rebuild with Terraform and Ansible, restore Postgres from R2. If Oracle becomes unusable, the same steps target the VPS fallback.
 - Load tests report two numbers, as before: through Cloudflare from outside (a CI runner or another machine), and the app's own, from k6 run on the VM against the in-cluster service. The "home network" number is gone.
 
+### ADR-013: A host-portable single VM, starting on Azure for Students
+
+**Status.** Accepted, December 2026. Supersedes ADR-012's choice of host; ADR-012's multi-arch images and ADR-008's platform (single-node k3s, Traefik, Cloudflare Tunnel, Ansible and Terraform, Argo CD, images from CI) stand.
+
+**Context.** Oracle Cloud's sign-up asks for a credit card for verification, and the developer has only an Egyptian debit card. The GitHub Student Developer Pack offers Azure for Students: free services and $100 of credit, with no credit card required. That credit pays for a VM big enough for the stack for about two months, not a year. So the first host is temporary by design, and the real decision is to make changing host cheap.
+
+**Decision.**
+
+- **Host now:** one Linux VM on an Azure for Students subscription, sized for the ADR-008 memory budget (about 5.4 GB in use, so an 8 GB size), Ubuntu Server 24.04 LTS, x86 or Arm, whichever size the credit and the subscription's allowed regions favour (the image is built for both, ADR-012). The size and region are Terraform variables, checked against Azure's pricing when applying.
+- **Host-portable infrastructure.** Terraform keeps the host behind one small module per provider (`infra/terraform/hosts/<provider>`: network, firewall allowing SSH from the administrator only, VM, SSH key) with the same outputs: address and admin user. Azure comes first; Oracle and Hetzner modules can be added when needed. The rest of the Terraform (Cloudflare DNS, the tunnel, cache rules, the backup bucket, Grafana Cloud) doesn't depend on the host. Ansible and everything in `deploy/` run unchanged on any Ubuntu VM.
+- **Moving host is the disaster-recovery procedure**, rehearsed rather than improvised: build the new VM (Terraform, Ansible), bootstrap Argo CD with the Sealed Secrets key, restore Postgres from the offsite backup (ADR-009), let Meilisearch reindex, and the tunnel follows the cluster, so DNS doesn't change. The site serves cached pages during the move.
+- **Credit watch.** An Azure budget alert at 50% and 80% of the credit, and a calendar check a few weeks before it runs out, so the move happens on our schedule, not when the subscription is disabled.
+- **Backups off the host's cloud.** Postgres backups never live only in the subscription: they go to an S3-compatible bucket at another provider (R2, or Backblaze B2 if R2 needs a card the developer can't add), so a disabled subscription loses nothing.
+
+**Alternatives considered.**
+
+- Oracle Cloud Always Free (ADR-012): the best free fit, but blocked by the card check; still worth retrying if the debit card is accepted with international payments enabled.
+- A paid VPS through PayPal (Hetzner, Netcup, Contabo): a few euros a month, payable with the debit card via PayPal; the natural next host when the credit ends.
+- Heroku's student credit: too small for RabbitMQ, Meilisearch, Keycloak and CloudNativePG, and drops the Kubernetes design.
+- A spare home computer: free and fits ADR-008's original design, if one becomes available.
+
+**Consequences.**
+
+- Production can start now, without a credit card.
+- The first host lasts about two months; the next is expected to be a paid VPS through PayPal or Oracle if the card works. Each move is a rehearsal of the recovery runbook, which the project wanted to show anyway.
+- Two Terraform host modules may exist over time; only the active one is applied.
+- When an Azure for Students credit runs out, the subscription is disabled rather than billed: the cost risk is losing the VM, which the offsite backups cover.
