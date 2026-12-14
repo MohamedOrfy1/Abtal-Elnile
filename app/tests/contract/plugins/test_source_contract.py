@@ -1,10 +1,11 @@
 """The shared contract every source plug-in must pass (ADR-007; domain model)."""
 
 import re
+from urllib.parse import urlsplit
 
 import pytest
 
-from abtal.sports.contracts import RawDocument, StagedMatchIn, StagedResultIn
+from abtal.sports.contracts import FetchTask, RawDocument, StagedMatchIn, StagedResultIn
 from abtal.sports.registry import build_registry
 from abtal.sports.testkit import SourceFixtures
 from tests.contract.plugins.cases import SourceCase
@@ -44,6 +45,7 @@ def _parsed(case: SourceCase) -> list[StagedResultIn | StagedMatchIn]:
         item
         for parse_case in _fixtures(case).parse_cases
         for item in case.plugin.parse(parse_case.document)
+        if not isinstance(item, FetchTask)
     ]
 
 
@@ -117,3 +119,15 @@ def test_athlete_ids_name_where_they_come_from(source_case: SourceCase) -> None:
             assert EXTERNAL_ID.fullmatch(athlete.external_id), (
                 f"{athlete.external_id!r} must look like '<id source>:<id>', e.g. 'uipm:EGY-0042'"
             )
+
+
+def test_links_to_follow_stay_on_the_pages_site(source_case: SourceCase) -> None:
+    for parse_case in _fixtures(source_case).parse_cases:
+        page = urlsplit(parse_case.document.url)
+        for item in source_case.plugin.parse(parse_case.document):
+            if isinstance(item, FetchTask):
+                link = urlsplit(item.url)
+                assert link.scheme == "https", item.url
+                assert link.netloc == page.netloc, (
+                    f"{item.url} leaves {page.netloc}: the runner would not follow it"
+                )
