@@ -21,8 +21,10 @@ from abtal.modules.curation.domain import (
     NotReadyError,
     ReviewStatus,
     SelfVerificationError,
+    SkipReason,
     StagedResult,
     adapter_subject,
+    approval_skip_reason,
     check_can_match,
     check_can_publish,
     check_can_reject,
@@ -34,6 +36,7 @@ from abtal.modules.curation.domain import (
     match_score,
     read_csv,
     source_item_problem,
+    split_name,
 )
 from abtal.sports.contracts import (
     AthleteIn,
@@ -381,3 +384,76 @@ def test_published_and_rejected_rows_are_final() -> None:
             check_can_reject(final)
         with pytest.raises(InvalidTransitionError):
             check_can_publish(final)
+
+
+# ---------------------------------------------------------------- bulk curation
+
+
+@pytest.mark.parametrize(
+    ("changes", "editor", "expected"),
+    [
+        ({}, "kc-editor", None),
+        ({}, "kc-curator", SkipReason.ENTERED_BY_YOU),
+        (
+            {"validation_errors": (ValidationIssue("/rank", "is required"),)},
+            "kc-editor",
+            SkipReason.HAS_PROBLEMS,
+        ),
+        (
+            {"match_status": MatchStatus.SUGGESTED, "athlete_id": None},
+            "kc-editor",
+            SkipReason.NO_ATHLETE,
+        ),
+        (
+            {"review_status": ReviewStatus.VERIFIED, "verified_by": "kc-editor-2"},
+            "kc-curator",
+            None,
+        ),
+    ],
+    ids=["ready", "own entry", "problems", "no athlete", "verified: publish only"],
+)
+def test_approve_all_skips_what_verifying_one_row_would_refuse(
+    changes: dict[str, object], editor: str, expected: SkipReason | None
+) -> None:
+    staged = replace(STAGED, **changes)  # type: ignore[arg-type]
+    assert approval_skip_reason(staged, editor) is expected
+
+
+@given(
+    entered_by=st.sampled_from(["kc-curator", "kc-editor"]),
+    has_problems=st.booleans(),
+    match=st.sampled_from(list(MatchStatus)),
+)
+def test_approve_all_and_verify_agree_on_every_pending_row(
+    entered_by: str, has_problems: bool, match: MatchStatus
+) -> None:
+    staged = replace(
+        STAGED,
+        entered_by=entered_by,
+        match_status=match,
+        validation_errors=(ValidationIssue("", "bad"),) if has_problems else (),
+    )
+    try:
+        check_can_verify(staged, "kc-editor")
+    except (SelfVerificationError, NotReadyError):
+        verifiable = False
+    else:
+        verifiable = True
+    assert (approval_skip_reason(staged, "kc-editor") is None) is verifiable
+
+
+@pytest.mark.parametrize(
+    ("full", "expected"),
+    [
+        ("Nour El Sherbini", ("Nour", "El Sherbini")),
+        ("  Ali   Farag ", ("Ali", "Farag")),
+        ("نور الشربيني", ("نور", "الشربيني")),
+        ("Salah", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_a_full_name_splits_into_given_and_family(
+    full: str | None, expected: tuple[str, str] | None
+) -> None:
+    assert split_name(full) == expected

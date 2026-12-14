@@ -18,8 +18,10 @@ from abtal.modules.athletes import service as athletes
 from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import service as curation
 from abtal.modules.curation.domain import (
+    ApprovalOutcome,
     Batch,
     BatchNotFoundError,
+    BulkMatchOutcome,
     Candidate,
     CurationError,
     InvalidInputError,
@@ -30,6 +32,8 @@ from abtal.modules.curation.domain import (
     PublishOutcome,
     ReviewStatus,
     SelfVerificationError,
+    SkipReason,
+    SourceGroup,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
@@ -317,6 +321,87 @@ class PublicationIn(BaseModel):
     staged_result_ids: list[UUID] = Field(min_length=1, max_length=curation.MAX_PUBLICATION)
 
 
+class BulkScopeIn(BaseModel):
+    """Which pending rows a bulk action covers; nothing given means the whole queue."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch: UUID | None = None
+    sport: str | None = Field(default=None, examples=["squash"])
+    athlete_external_id: str | None = Field(default=None, examples=["enwiki:Mostafa_Asal"])
+
+    def to_filter(self) -> StagedFilter:
+        return StagedFilter(
+            batch_id=self.batch, sport_key=self.sport, athlete_external_id=self.athlete_external_id
+        )
+
+
+class SourceAthleteOut(BaseModel):
+    key: str = Field(description="The source ID, or the name as written when there is none")
+    external_id: str | None
+    name_en: str | None
+    name_ar: str | None
+    rows: int
+    unmatched: int
+    athlete_id: UUID | None
+
+    @classmethod
+    def of(cls, group: SourceGroup) -> "SourceAthleteOut":
+        return cls(
+            key=group.key,
+            external_id=group.external_id,
+            name_en=group.name_en,
+            name_ar=group.name_ar,
+            rows=group.rows,
+            unmatched=group.unmatched,
+            athlete_id=group.athlete_id,
+        )
+
+
+class SkippedSourceAthlete(BaseModel):
+    external_id: str
+    reason: str
+
+
+class SourceMatchOut(BaseModel):
+    athletes_created: int
+    athletes_linked: int = Field(description="Already on the platform under that source ID")
+    rows_matched: int
+    skipped: list[SkippedSourceAthlete] = Field(description="Left for a person, with why")
+
+    @classmethod
+    def of(cls, outcome: BulkMatchOutcome) -> "SourceMatchOut":
+        return cls(
+            athletes_created=outcome.athletes_created,
+            athletes_linked=outcome.athletes_linked,
+            rows_matched=outcome.rows_matched,
+            skipped=[SkippedSourceAthlete(external_id=i, reason=r) for i, r in outcome.skipped],
+        )
+
+
+class ApprovalFailure(BaseModel):
+    staged_result_id: UUID
+    detail: str
+
+
+class ApprovalOut(BaseModel):
+    verified: int
+    published: int
+    skipped: dict[SkipReason, int] = Field(description="Rows left for a person, by reason")
+    failed: list[ApprovalFailure]
+    remaining: int = Field(description="Eligible rows left for the next call")
+
+    @classmethod
+    def of(cls, outcome: ApprovalOutcome) -> "ApprovalOut":
+        return cls(
+            verified=outcome.verified,
+            published=outcome.published,
+            skipped={SkipReason(reason): count for reason, count in outcome.skipped},
+            failed=[ApprovalFailure(staged_result_id=i, detail=d) for i, d in outcome.failed],
+            remaining=outcome.remaining,
+        )
+
+
 class PerformanceOut(BaseModel):
     value: float
     unit: str = Field(examples=["ms", "placement", "points"])
@@ -540,6 +625,53 @@ async def publish(
     items = [PublicationItem.of(o) for o in outcomes]
     published = sum(item.status == "published" for item in items)
     return PublicationOut(published=published, failed=len(items) - published, items=items)
+
+
+@router.get(
+    "/source-athletes",
+    summary="Pending rows grouped by source athlete, the largest group first",
+)
+async def list_source_athletes(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    batch: UUID | None = None,
+    sport: str | None = None,
+) -> list[SourceAthleteOut]:
+    filters = StagedFilter(batch_id=batch, sport_key=sport)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            groups = await curation.source_groups(uow, filters, principal)
+    return [SourceAthleteOut.of(g) for g in groups]
+
+
+@router.post(
+    "/source-athletes/matches",
+    summary="Create or link an athlete for every waiting source ID; each in its own transaction",
+)
+async def match_source_athletes(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, body: BulkScopeIn
+) -> SourceMatchOut:
+    with _as_problems():
+        outcome = await curation.create_athletes_from_source_ids(
+            database, plugins, body.to_filter(), principal
+        )
+    return SourceMatchOut.of(outcome)
+
+
+@router.post(
+    "/approvals",
+    summary=(
+        "Verify and publish every row this editor may (editors; never their own entries), "
+        f"up to {curation.MAX_APPROVAL} per call"
+    ),
+)
+async def approve_all(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, body: BulkScopeIn
+) -> ApprovalOut:
+    with _as_problems():
+        outcome = await curation.approve_all(database, plugins, body.to_filter(), principal)
+    return ApprovalOut.of(outcome)
 
 
 @router.post(

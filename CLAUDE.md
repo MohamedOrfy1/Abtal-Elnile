@@ -75,6 +75,7 @@ Full design docs live in `docs/` (exported from Claude Docs): the Vision & PRD, 
 13. Public API (`/v1`) and search (Meilisearch with our Arabic normalizer).
 14. Public pages (HTMX): search, athlete profile, rankings, records.
 15. Fencing and pentathlon plug-ins, pentathlon with the UIPM source; freeze plug-in contract v1.
+15d. Curator bulk actions: create athletes from source IDs, approve all (US-15b), keeping four eyes per row.
 16. Production: k3s, Argo CD, Cloudflare Tunnel; load and chaos tests.
 
 Work one step per branch and pull request. Keep commits small and descriptive.

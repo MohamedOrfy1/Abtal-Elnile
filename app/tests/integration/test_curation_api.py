@@ -325,3 +325,62 @@ async def test_correcting_an_unknown_result_is_not_found(client: TestClient) -> 
     )
 
     assert_problem(response, 404, "not-found")
+
+
+# ---------------------------------------------------------------- bulk curation
+
+
+SOURCED = (
+    "source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
+    "athlete_name_en,athlete_external_id,placement_round\n"
+    "s1,https://egsquash.example/open,Open 1,2026-10-01,singles,senior_men,1,Mostafa Asal,enwiki:Mostafa_Asal,W\n"  # noqa: E501
+    "s2,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,1,Mostafa Asal,enwiki:Mostafa_Asal,W\n"  # noqa: E501
+    "s3,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,2,Ali Farag,enwiki:Ali_Farag,F\n"  # noqa: E501
+)
+
+
+async def test_create_athletes_and_approve_all_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    batch_id = upload(client, SOURCED.encode()).json()["id"]
+    async with unit_of_work(db) as uow:
+        await curation.stage_batch(uow, plugins, UUID(batch_id))
+
+    groups = client.get(f"/curation/v1/source-athletes?batch={batch_id}", headers=auth(CURATOR))
+    matched = client.post(
+        "/curation/v1/source-athletes/matches", json={"batch": batch_id}, headers=auth(CURATOR)
+    )
+    approved = client.post("/curation/v1/approvals", json={"batch": batch_id}, headers=auth(EDITOR))
+
+    assert groups.status_code == 200, groups.text
+    assert [(g["external_id"], g["rows"], g["unmatched"]) for g in groups.json()] == [
+        ("enwiki:Mostafa_Asal", 2, 2),
+        ("enwiki:Ali_Farag", 1, 1),
+    ]
+    assert matched.json() == {
+        "athletes_created": 2,
+        "athletes_linked": 0,
+        "rows_matched": 3,
+        "skipped": [],
+    }
+    assert approved.json() == {
+        "verified": 3,
+        "published": 3,
+        "skipped": {},
+        "failed": [],
+        "remaining": 0,
+    }
+
+
+async def test_only_editors_approve_all(client: TestClient) -> None:
+    assert_problem(
+        client.post("/curation/v1/approvals", json={}, headers=auth(CURATOR)), 403, "role-required"
+    )
+
+
+async def test_a_bulk_scope_takes_only_known_fields(client: TestClient) -> None:
+    response = client.post(
+        "/curation/v1/approvals", json={"everything": True}, headers=auth(EDITOR)
+    )
+
+    assert response.status_code == 422
