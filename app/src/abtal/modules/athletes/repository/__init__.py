@@ -21,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    literal,
     literal_column,
     or_,
     select,
@@ -380,6 +381,48 @@ async def affiliations(session: AsyncSession, athlete_id: UUID) -> list[Affiliat
         )
         for row in rows.mappings()
     ]
+
+
+# ---------------------------------------------------------------- merging
+
+
+async def move_external_ids(session: AsyncSession, from_id: UUID, into_id: UUID) -> int:
+    moved = await session.execute(
+        update(athlete_external_id)
+        .where(athlete_external_id.c.athlete_id == from_id)
+        .values(athlete_id=into_id, updated_at=func.now())
+    )
+    return int(moved.rowcount or 0)  # type: ignore[attr-defined]
+
+
+async def copy_aliases(session: AsyncSession, from_id: UUID, into_id: UUID) -> None:
+    """Every name ``from_id`` is known by becomes one ``into_id`` is known by too."""
+    await session.execute(
+        insert(athlete_alias)
+        .from_select(
+            ["athlete_id", "normalized", "name", "lang", "kind"],
+            select(
+                literal(into_id, type_=Uuid),
+                athlete_alias.c.normalized,
+                athlete_alias.c.name,
+                athlete_alias.c.lang,
+                athlete_alias.c.kind,
+            ).where(athlete_alias.c.athlete_id == from_id),
+        )
+        .on_conflict_do_nothing()
+    )
+
+
+async def move_affiliation(session: AsyncSession, affiliation_id: UUID, into_id: UUID) -> None:
+    await session.execute(
+        update(affiliation)
+        .where(affiliation.c.id == affiliation_id)
+        .values(athlete_id=into_id, updated_at=func.now())
+    )
+
+
+async def delete_affiliation(session: AsyncSession, affiliation_id: UUID) -> None:
+    await session.execute(affiliation.delete().where(affiliation.c.id == affiliation_id))
 
 
 async def athlete_ids(session: AsyncSession, *, after: UUID | None, limit: int) -> list[UUID]:

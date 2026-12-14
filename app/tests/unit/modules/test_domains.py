@@ -7,9 +7,11 @@ import pytest
 
 from abtal.modules.athletes.domain import (
     GOVERNORATES,
+    Affiliation,
     AthleteNames,
     InvalidAthleteError,
     NameLang,
+    OrganizationType,
     base_slug,
     check_birth_date,
     check_country,
@@ -108,3 +110,34 @@ def test_a_one_day_competition_is_fine() -> None:
     check_new_competition(
         NewCompetition("squash", "Open", CompetitionLevel.LOCAL, date(2026, 1, 1), date(2026, 1, 1))
     )
+
+
+# ---------------------------------------------------------------- merging
+
+
+def test_a_merge_fills_a_language_the_survivor_lacks() -> None:
+    survivor = AthleteNames(given_en="Farida", family_en="Osman")
+    duplicate = AthleteNames("فريدة", "عثمان", "Fareeda", "Osman")
+
+    assert survivor.filled_from(duplicate) == AthleteNames("فريدة", "عثمان", "Farida", "Osman")
+    assert duplicate.filled_from(survivor) == duplicate  # nothing lacking: nothing taken
+
+
+def _club(start: date, end: date | None, sport: str = "swimming") -> Affiliation:
+    return Affiliation(ATHLETE_ID, ATHLETE_ID, ATHLETE_ID, OrganizationType.CLUB, sport, start, end)
+
+
+@pytest.mark.parametrize(
+    ("other", "clashes"),
+    [
+        (_club(date(2020, 1, 1), date(2022, 1, 1)), True),  # overlaps
+        (_club(date(2023, 1, 1), None), True),  # both current
+        (_club(date(2015, 1, 1), date(2021, 1, 1)), False),  # ends the day ours starts
+        (_club(date(2020, 1, 1), None, sport="fencing"), False),  # another sport
+    ],
+)
+def test_two_clubs_at_once_for_one_sport_clash(other: Affiliation, clashes: bool) -> None:
+    ours = _club(date(2021, 1, 1), None)
+
+    assert ours.clashes_with(other) is clashes
+    assert other.clashes_with(ours) is clashes

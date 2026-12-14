@@ -632,6 +632,13 @@ def check_can_publish(staged: StagedResult) -> None:
 # ---------------------------------------------------------------- bulk curation (build step 15d)
 
 
+@dataclass(frozen=True)
+class MergeOutcome:
+    into_athlete_id: UUID
+    results_moved: int  # published results republished as the survivor's
+    staged_moved: int  # staged results under review that now name the survivor
+
+
 class BulkSkipError(CurationError):
     """A bulk action leaves this source athlete for a person; the message says why."""
 
