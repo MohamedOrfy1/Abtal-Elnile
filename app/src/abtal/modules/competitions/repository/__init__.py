@@ -284,6 +284,16 @@ async def discipline_exists(session: AsyncSession, sport_key: str, key: str) -> 
     return found is not None
 
 
+async def age_groups(session: AsyncSession, category_ids: Iterable[UUID]) -> dict[UUID, str]:
+    ids = list(set(category_ids))
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(category.c.id, category.c.age_group).where(category.c.id.in_(ids))
+    )
+    return {row.id: row.age_group for row in rows}
+
+
 async def category_key(session: AsyncSession, category_id: UUID) -> str:
     key: str = (
         await session.execute(select(category.c.key).where(category.c.id == category_id))
