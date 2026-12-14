@@ -173,6 +173,14 @@ async def test_filters_narrow_the_search(
     assert await _slugs(meili, "Hania", gender="m") == []
 
 
+async def test_age_groups_come_from_the_categories_an_athlete_competed_in(
+    meili: search.MeiliClient, people: dict[str, athletes.Athlete]
+) -> None:
+    assert await _slugs(meili, "", age_group="senior") == [people["nour"].slug]
+    assert await _slugs(meili, "", age_group="u19") == []
+    assert await _slugs(meili, "", age_group='senior" OR gender = "m') == []  # quoted, not code
+
+
 # ---------------------------------------------------------------- keeping the index current
 
 

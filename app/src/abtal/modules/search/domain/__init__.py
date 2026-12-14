@@ -114,6 +114,7 @@ class AthleteDocument:
     sports: tuple[str, ...]
     club_ids: tuple[UUID, ...]
     names: tuple[str, ...]
+    age_groups: tuple[str, ...] = ()  # of the categories with the athlete's published results
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -126,6 +127,7 @@ class AthleteDocument:
             "sports": list(self.sports),
             "club_ids": [str(c) for c in self.club_ids],
             "names": list(self.names),
+            "age_groups": list(self.age_groups),
         }
 
 
@@ -140,6 +142,7 @@ def athlete_document(
     sports: Iterable[str],
     club_ids: Iterable[UUID],
     aliases: Iterable[str],
+    age_groups: Iterable[str] = (),
 ) -> AthleteDocument:
     every = [n for n in (name_ar, name_en, *aliases) if n]
     names = list(dict.fromkeys(v for name in every for v in name_variants(name)))
@@ -153,13 +156,14 @@ def athlete_document(
         sports=tuple(sorted(set(sports))),
         club_ids=tuple(sorted(set(club_ids), key=str)),
         names=tuple(names),
+        age_groups=tuple(sorted(set(age_groups))),
     )
 
 
 INDEX_SETTINGS: Final[Mapping[str, object]] = {
     "searchableAttributes": ["names"],
     "displayedAttributes": ["id", "slug", "name_ar", "name_en", "gender", "sports", "club_ids"],
-    "filterableAttributes": ["sports", "gender", "governorate", "club_ids"],
+    "filterableAttributes": ["sports", "gender", "governorate", "club_ids", "age_groups"],
     "rankingRules": ["words", "typo", "proximity", "attribute", "exactness"],
     "typoTolerance": {"minWordSizeForTypos": {"oneTypo": 4, "twoTypos": 8}},
 }
@@ -175,6 +179,7 @@ def filter_expression(
     gender: str | None,
     governorate: str | None,
     club_id: UUID | None,
+    age_group: str | None = None,
 ) -> list[str]:
     """Meilisearch filters, each value quoted: the keys come from users."""
     found = []
@@ -183,6 +188,7 @@ def filter_expression(
         ("gender", gender),
         ("governorate", governorate),
         ("club_ids", str(club_id) if club_id else None),
+        ("age_groups", age_group),
     ):
         if value:
             escaped = value.replace("\\", "\\\\").replace('"', '\\"')

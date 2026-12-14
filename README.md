@@ -161,7 +161,7 @@ Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `cur
 | Endpoint | Returns | `max-age` |
 | --- | --- | --- |
 | `GET /sports`, `GET /sports/{sport}/schemas/{version}?kind=result\|match` | Sports with disciplines and categories; a payload's JSON Schema | 1 h, 1 day |
-| `GET /athletes?q=` | Search by name in Arabic or English, any common spelling; `sport`, `gender`, `governorate`, `club` (an organization ID), `limit`, `cursor` | 60 s |
+| `GET /athletes?q=` | Search by name in Arabic or English, any common spelling; `sport`, `gender`, `age_group` (athletes with published results in a category of that age group: `senior`, `junior`, `u19`…), `governorate`, `club` (an organization ID), `limit`, `cursor` | 60 s |
 | `GET /athletes/{slug}` | Profile: names, current clubs, sports, latest results, rankings, records held | 5 min |
 | `GET /athletes/{slug}/results` | Career results, newest first; `sport`, `level`, `limit`, `cursor` | 5 min |
 | `GET /competitions`, `GET /competitions/{id}` | Competitions (`sport`, `level`, `country`, cursor), one with its events | 5 min |
@@ -176,7 +176,7 @@ Read-only, published data, no sign-in. Try <http://localhost:8000/docs>, or `cur
 - **Caching:** every answer has a weak `ETag` (`If-None-Match` gets `304`) and `Cache-Control: public, max-age, stale-while-revalidate`, from the contracts' table, for Cloudflare.
 - **Merged athletes** redirect (`301`) to the athlete they were merged into.
 
-Not built yet: the `age_group` search filter, head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
+Not built yet: head-to-head and event matches (no matches are stored yet), API keys and rate limits (step 16).
 
 ### Public site (build step 14)
 

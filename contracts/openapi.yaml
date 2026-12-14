@@ -169,6 +169,20 @@ paths:
             format: uuid
           - type: 'null'
           title: Club
+      - name: age_group
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Athletes with published results in a category of this age group
+          examples:
+          - senior
+          - u19
+          - junior
+          title: Age Group
+        description: Athletes with published results in a category of this age group
       - name: limit
         in: query
         required: false

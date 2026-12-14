@@ -24,7 +24,7 @@ Abtal El Nile exposes two HTTP APIs and one event contract: a read-only public A
 
 ## Public API
 
-Read-only, published data only. Every endpoint is also behind an HTML page of the same shape, rendered by the same service call. Built in step 13: everything below except head-to-head and event matches (once matches are stored) and the search's `age_group` filter. Search's `club` filter takes an organization ID. A superseded or retracted result leaves events, careers and rankings, but `GET /v1/results/{id}` still answers for it with its status and correction chain.
+Read-only, published data only. Every endpoint is also behind an HTML page of the same shape, rendered by the same service call. Built in step 13: everything below except head-to-head and event matches (once matches are stored). The search's `age_group` filter matches athletes with a published result in a category of that age group, as each sport plug-in names it (`senior`, `junior`, `u19`, `u22`…); it was added before production. Search's `club` filter takes an organization ID. A superseded or retracted result leaves events, careers and rankings, but `GET /v1/results/{id}` still answers for it with its status and correction chain.
 
 | Method and path | Returns | Edge cache |
 | --- | --- | --- |

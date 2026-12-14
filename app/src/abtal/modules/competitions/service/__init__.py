@@ -6,6 +6,7 @@ Every change other modules care about records an event in the same unit of work:
 Who may publish is the caller's business (the curation module lets only editors).
 """
 
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -71,6 +72,7 @@ __all__ = [
     "SourceSnapshot",
     "UnknownInCatalogError",
     "add_event",
+    "age_groups_of",
     "athlete_results",
     "category_id_of",
     "category_key_of",
@@ -374,6 +376,11 @@ async def athlete_results(
 ) -> list[tuple[Result, Event, Competition]]:
     """The athlete's published results, newest first, with their events and competitions."""
     return await repo.published_results_of_athlete(uow.session, athlete_id)
+
+
+async def age_groups_of(uow: UnitOfWork, category_ids: Iterable[UUID]) -> dict[UUID, str]:
+    """Each category's age group ("senior", "u19", "junior"...), as its sport plug-in names it."""
+    return await repo.age_groups(uow.session, category_ids)
 
 
 async def superseded_by(uow: UnitOfWork, result_id: UUID) -> UUID | None:

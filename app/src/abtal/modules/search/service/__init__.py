@@ -64,6 +64,7 @@ async def _document(uow: UnitOfWork, athlete_id: UUID) -> dict[str, object] | No
     if found.status is not athletes.AthleteStatus.ACTIVE:
         return None  # merged: their results now belong to the athlete they were merged into
     results = await competitions.athlete_results(uow, athlete_id)
+    ages = await competitions.age_groups_of(uow, [event.category_id for _r, event, _c in results])
     clubs = await athletes.current_affiliations(uow, athlete_id, datetime.now(UTC).date())
     return athlete_document(
         athlete_id=found.id,
@@ -75,6 +76,7 @@ async def _document(uow: UnitOfWork, athlete_id: UUID) -> dict[str, object] | No
         sports=[event.sport_key for _r, event, _c in results] + [a.sport_key for a, _o in clubs],
         club_ids=[organization.id for _a, organization in clubs],
         aliases=await athletes.alias_names(uow, athlete_id),
+        age_groups=ages.values(),
     ).to_json()
 
 
@@ -128,6 +130,7 @@ async def search_athletes(
     gender: str | None = None,
     governorate: str | None = None,
     club_id: UUID | None = None,
+    age_group: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[AthleteHit], int]:
@@ -137,7 +140,11 @@ async def search_athletes(
         ATHLETES_INDEX,
         normalize_query(query),
         filters=filter_expression(
-            sport=sport, gender=gender, governorate=governorate, club_id=club_id
+            sport=sport,
+            gender=gender,
+            governorate=governorate,
+            club_id=club_id,
+            age_group=age_group,
         ),
         limit=limit,
         offset=offset,

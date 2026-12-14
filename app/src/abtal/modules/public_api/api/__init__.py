@@ -133,6 +133,13 @@ async def search_athletes(
     gender: Literal["m", "f"] | None = None,
     governorate: str | None = None,
     club: UUID | None = None,
+    age_group: Annotated[
+        str | None,
+        Query(
+            description="Athletes with published results in a category of this age group",
+            examples=["senior", "u19", "junior"],
+        ),
+    ] = None,
     limit: Limit = DEFAULT_PAGE,
     cursor: str | None = None,
 ) -> Response:
@@ -145,6 +152,7 @@ async def search_athletes(
             gender=gender,
             governorate=governorate,
             club=club,
+            age_group=age_group,
             limit=limit,
             cursor=cursor,
         )
