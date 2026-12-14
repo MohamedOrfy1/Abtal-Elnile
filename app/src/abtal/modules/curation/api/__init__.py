@@ -19,6 +19,7 @@ from abtal.modules.competitions import service as competitions
 from abtal.modules.curation import service as curation
 from abtal.modules.curation.domain import (
     ApprovalOutcome,
+    AuditFilter,
     Batch,
     BatchNotFoundError,
     BulkMatchOutcome,
@@ -34,6 +35,7 @@ from abtal.modules.curation.domain import (
     SelfVerificationError,
     SkipReason,
     SourceGroup,
+    StagedEdit,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
@@ -43,6 +45,7 @@ from abtal.platform.http.auth import CurrentPrincipal
 from abtal.platform.http.problems import ProblemError
 from abtal.platform.settings import Settings
 from abtal.platform.unit_of_work import unit_of_work
+from abtal.sports.contracts import CompetitionLevel, EventRound
 from abtal.sports.registry import PluginRegistry, UnknownPluginError
 
 router = APIRouter(prefix="/curation/v1", tags=["curation"])
@@ -221,6 +224,7 @@ class StagedResultOut(BaseModel):
     candidates: list[CandidateOut]
     review_status: ReviewStatus
     entered_by: str
+    edited_by: list[str] = Field(description="Who changed it before review: none may verify it")
     verified_by: str | None
     rejection_reason: str | None
     result_id: UUID | None
@@ -259,6 +263,7 @@ class StagedResultOut(BaseModel):
             candidates=[CandidateOut.of(c) for c in staged.candidates],
             review_status=staged.review_status,
             entered_by=staged.entered_by,
+            edited_by=list(staged.edited_by),
             verified_by=staged.verified_by,
             rejection_reason=staged.rejection_reason,
             result_id=staged.result_id,
@@ -307,6 +312,37 @@ class MatchIn(BaseModel):
         if (self.athlete_id is None) == (self.new_athlete is None):
             raise ValueError("give either athlete_id or new_athlete")
         return self
+
+
+class StagedEditIn(BaseModel):
+    """The fields to fix; those left out stay as they are. The athlete is changed by matching."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_url: str | None = Field(default=None, max_length=2000)
+    competition_name_en: str | None = Field(default=None, max_length=300)
+    competition_name_ar: str | None = Field(default=None, max_length=300)
+    competition_level: CompetitionLevel | None = None
+    event_date: date | None = None
+    discipline: str | None = Field(default=None, examples=["singles"])
+    category: str | None = Field(default=None, examples=["senior_women"])
+    round: EventRound | None = None
+    rank: int | None = Field(default=None, ge=1)
+    payload: dict[str, Any] | None = None
+
+    def to_domain(self) -> StagedEdit:
+        return StagedEdit(
+            source_url=self.source_url,
+            competition_name_en=self.competition_name_en,
+            competition_name_ar=self.competition_name_ar,
+            competition_level=self.competition_level,
+            event_date=self.event_date,
+            discipline_key=self.discipline,
+            category_key=self.category,
+            round=self.round,
+            rank=self.rank,
+            payload=self.payload,
+        )
 
 
 class RejectIn(BaseModel):
@@ -400,6 +436,19 @@ class ApprovalOut(BaseModel):
             failed=[ApprovalFailure(staged_result_id=i, detail=d) for i, d in outcome.failed],
             remaining=outcome.remaining,
         )
+
+
+class MergeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    into_athlete_id: UUID = Field(description="The athlete who stays")
+    reason: str = Field(min_length=1, max_length=2000, examples=["same licence, two spellings"])
+
+
+class MergeOut(BaseModel):
+    into_athlete_id: UUID
+    results_moved: int = Field(description="Published results republished as the survivor's")
+    staged_results_moved: int
 
 
 class PerformanceOut(BaseModel):
@@ -573,6 +622,21 @@ async def get_staged_result(
             return StagedResultOut.of(await curation.get_staged(uow, staged_id, principal))
 
 
+@router.patch(
+    "/staged-results/{staged_id}",
+    summary="Fix a pending staged result's event or result fields; its problems are found again",
+)
+async def edit_staged_result(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, staged_id: UUID, body: StagedEditIn
+) -> StagedResultOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            staged = await curation.edit_staged(
+                uow, plugins, staged_id, body.to_domain(), principal
+            )
+    return StagedResultOut.of(staged)
+
+
 @router.post(
     "/staged-results/{staged_id}/match",
     summary="Confirm an existing athlete, or create a new one, for the staged result",
@@ -675,6 +739,30 @@ async def approve_all(
 
 
 @router.post(
+    "/athletes/{athlete_id}/merge",
+    summary="Merge this athlete into another, who stays (editors); its address redirects",
+)
+async def merge_athlete(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, athlete_id: UUID, body: MergeIn
+) -> MergeOut:
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            outcome = await curation.merge_athletes(
+                uow,
+                plugins,
+                athlete_id,
+                body.into_athlete_id,
+                reason=body.reason,
+                principal=principal,
+            )
+    return MergeOut(
+        into_athlete_id=outcome.into_athlete_id,
+        results_moved=outcome.results_moved,
+        staged_results_moved=outcome.staged_moved,
+    )
+
+
+@router.post(
     "/results/{result_id}/corrections",
     status_code=status.HTTP_201_CREATED,
     summary="Publish a corrected result superseding this one (editors)",
@@ -706,3 +794,58 @@ async def retract_result(
                 uow, plugins, result_id, body.reason, principal
             )
     return ResultOut.of(retracted)
+
+
+# ---------------------------------------------------------------- the audit log (US-14)
+
+
+class AuditEntryOut(BaseModel):
+    id: int
+    at: datetime
+    actor: dict[str, Any] = Field(description="{type, id, role}")
+    action: str = Field(examples=["staged_result.verified"])
+    entity_type: str
+    entity_id: str
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+class AuditPage(BaseModel):
+    items: list[AuditEntryOut]
+    next_cursor: str | None = Field(
+        description="Pass as ?cursor= for older entries; null at the end"
+    )
+
+
+@router.get("/audit", summary="The audit log, newest first (editors)")
+async def read_audit(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    actor: Annotated[str | None, Query(description="An actor's id")] = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+    cursor: Annotated[int | None, Query(ge=1)] = None,
+) -> AuditPage:
+    filters = AuditFilter(entity_type, entity_id, actor, since, until)
+    with _as_problems():
+        async with unit_of_work(database) as uow:
+            entries = await curation.read_audit(uow, filters, principal, limit=limit, before=cursor)
+    items = [
+        AuditEntryOut(
+            id=e.id,
+            at=e.at,
+            actor=dict(e.actor),
+            action=e.action,
+            entity_type=e.entity_type,
+            entity_id=e.entity_id,
+            before=dict(e.before) if e.before is not None else None,
+            after=dict(e.after) if e.after is not None else None,
+        )
+        for e in entries
+    ]
+    next_cursor = str(entries[-1].id) if len(entries) == limit else None
+    return AuditPage(items=items, next_cursor=next_cursor)

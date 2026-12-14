@@ -384,3 +384,102 @@ async def test_a_bulk_scope_takes_only_known_fields(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------- the audit log
+
+
+async def test_editors_read_the_audit_log_newest_first_with_filters(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    new_athlete(client, row["id"])
+
+    everything = client.get("/curation/v1/audit", headers=auth(EDITOR))
+    one_row = client.get(
+        f"/curation/v1/audit?entity_type=staged_result&entity_id={row['id']}",
+        headers=auth(EDITOR),
+    )
+    by_curator = client.get("/curation/v1/audit?actor=kc-curator&limit=1", headers=auth(EDITOR))
+    older = client.get(
+        f"/curation/v1/audit?actor=kc-curator&limit=1&cursor={by_curator.json()['next_cursor']}",
+        headers=auth(EDITOR),
+    )
+    nobody = client.get("/curation/v1/audit?actor=kc-nobody", headers=auth(EDITOR))
+    backwards = client.get(
+        "/curation/v1/audit?since=2026-12-02T00:00:00Z&until=2026-12-01T00:00:00Z",
+        headers=auth(EDITOR),
+    )
+
+    assert everything.status_code == 200, everything.text
+    ids = [entry["id"] for entry in everything.json()["items"]]
+    assert ids == sorted(ids, reverse=True)
+    [matched] = one_row.json()["items"]
+    assert matched["action"] == "staged_result.matched"
+    assert matched["actor"]["id"] == "kc-curator"
+    assert matched["after"]["match_status"] == "new"
+    assert len(by_curator.json()["items"]) == 1
+    assert older.json()["items"][0]["id"] < by_curator.json()["items"][0]["id"]
+    assert nobody.json() == {"items": [], "next_cursor": None}
+    assert_problem(backwards, 422, "invalid-input")
+
+
+async def test_only_editors_read_the_audit_log(client: TestClient) -> None:
+    assert_problem(client.get("/curation/v1/audit", headers=auth(CURATOR)), 403, "role-required")
+
+
+async def test_a_curator_fixes_a_row_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    fixed = client.patch(
+        f"/curation/v1/staged-results/{row['id']}",
+        json={"competition_name_en": "  Nationals 2026 ", "rank": 2},
+        headers=auth(CURATOR),
+    )
+    unknown = client.patch(
+        f"/curation/v1/staged-results/{row['id']}", json={"athlete": "x"}, headers=auth(CURATOR)
+    )
+
+    assert fixed.status_code == 200, fixed.text
+    assert (fixed.json()["competition_name_en"], fixed.json()["rank"]) == ("Nationals 2026", 2)
+    assert fixed.json()["edited_by"] == ["kc-curator"]
+    assert unknown.status_code == 422
+
+
+# ---------------------------------------------------------------- merging athletes
+
+
+async def test_an_editor_merges_athletes_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+    survivor = new_athlete(client, row["id"]).json()["athlete_id"]
+    [other] = await uploaded_and_staged(client, db, plugins, 2)
+    duplicate = new_athlete(client, other["id"]).json()["athlete_id"]
+
+    refused = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(CURATOR),
+    )
+    merged = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(EDITOR),
+    )
+    again = client.post(
+        f"/curation/v1/athletes/{duplicate}/merge",
+        json={"into_athlete_id": survivor, "reason": "same player"},
+        headers=auth(EDITOR),
+    )
+
+    assert_problem(refused, 403, "role-required")
+    assert merged.status_code == 200, merged.text
+    assert merged.json() == {
+        "into_athlete_id": survivor,
+        "results_moved": 0,
+        "staged_results_moved": 1,
+    }
+    assert_problem(again, 409, "athlete-merged")

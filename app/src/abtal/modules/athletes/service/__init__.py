@@ -4,6 +4,7 @@ affiliations. Other modules (curation, search, public API) call only these funct
 Every change other modules care about records ``athlete.updated.v1`` in the same unit of work.
 """
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from abtal.modules.athletes.domain import (
     ExternalIdTakenError,
     InvalidAthleteError,
     Keep,
+    MergeSummary,
     NameLang,
     NameMatch,
     NewAthlete,
@@ -45,6 +47,7 @@ from abtal.platform.unit_of_work import UnitOfWork
 # The module's public interface: these functions and the types they take, return and raise.
 # Other modules import only from here (import-linter), never from domain or repository.
 __all__ = [
+    "ATHLETE_MERGED",
     "ATHLETE_UPDATED",
     "Affiliation",
     "AliasKind",
@@ -58,6 +61,7 @@ __all__ = [
     "AthletesError",
     "ExternalIdTakenError",
     "InvalidAthleteError",
+    "MergeSummary",
     "NameLang",
     "NameMatch",
     "NewAthlete",
@@ -75,6 +79,7 @@ __all__ = [
     "get_athlete",
     "get_athlete_by_slug",
     "link_external_id",
+    "merge_athlete",
     "register_athlete",
     "register_organization",
     "similar_athletes",
@@ -82,6 +87,7 @@ __all__ = [
 ]
 
 ATHLETE_UPDATED = "athlete.updated.v1"
+ATHLETE_MERGED = "athlete.merged.v1"
 SIMILAR_NAMES_LIMIT = 10
 
 
@@ -188,6 +194,67 @@ async def link_external_id(
     owner = await repo.link_external_id(uow.session, athlete_id, source_key, external_id)
     if owner != athlete_id:
         raise ExternalIdTakenError(source_key, external_id, owner)
+
+
+async def merge_athlete(
+    uow: UnitOfWork, from_athlete_id: UUID, into_athlete_id: UUID, actor: Actor
+) -> MergeSummary:
+    """Fold a duplicate record into the athlete who stays (FR-3, US-13), in the caller's
+    transaction. The survivor takes the duplicate's source IDs, every name it is known by, its
+    affiliations that don't clash with the survivor's own (the survivor's win), and any detail the
+    survivor lacks (date of birth, governorate, photo, a name in the other language). The
+    duplicate becomes ``merged``: its address redirects to the survivor. Its results are the
+    competitions module's to move. Records ``athlete.merged.v1``."""
+    if from_athlete_id == into_athlete_id:
+        raise InvalidAthleteError("into_athlete_id", "an athlete can't be merged into themselves")
+    first, second = sorted((from_athlete_id, into_athlete_id))  # lock in one order: no deadlock
+    locked = {
+        first: await _active(uow, first, for_update=True),
+        second: await _active(uow, second, for_update=True),
+    }
+    duplicate, survivor = locked[from_athlete_id], locked[into_athlete_id]
+    if duplicate.gender is not survivor.gender:
+        raise InvalidAthleteError(
+            "into_athlete_id", "the two athletes have different genders: not the same person"
+        )
+
+    external_ids = await repo.move_external_ids(uow.session, duplicate.id, survivor.id)
+    await repo.copy_aliases(uow.session, duplicate.id, survivor.id)
+    for name, lang in duplicate.names.full_names():
+        await repo.add_alias(
+            uow.session,
+            survivor.id,
+            name=name,
+            lang=lang,
+            kind=AliasKind.SPELLING,
+            normalized=normalize_name(name),
+        )
+    kept = await repo.affiliations(uow.session, survivor.id)
+    moved_affiliations, dropped = 0, []
+    for item in await repo.affiliations(uow.session, duplicate.id):
+        if any(item.clashes_with(other) for other in kept):
+            await repo.delete_affiliation(uow.session, item.id)
+            dropped.append(item.id)
+        else:
+            await repo.move_affiliation(uow.session, item.id, survivor.id)
+            moved_affiliations += 1
+
+    filled = replace(
+        survivor,
+        names=survivor.names.filled_from(duplicate.names),
+        birth_date=survivor.birth_date or duplicate.birth_date,
+        governorate=survivor.governorate or duplicate.governorate,
+        photo_key=survivor.photo_key or duplicate.photo_key,
+    )
+    if filled != survivor:
+        await repo.save_athlete(uow.session, filled)
+    await repo.save_athlete(
+        uow.session,
+        replace(duplicate, status=AthleteStatus.MERGED, merged_into_id=survivor.id),
+    )
+    payload = {"from_athlete_id": str(duplicate.id), "into_athlete_id": str(survivor.id)}
+    await uow.record_event(new_event(ATHLETE_MERGED, payload, actor), aggregate_id=survivor.id)
+    return MergeSummary(external_ids, moved_affiliations, tuple(dropped))
 
 
 async def athlete_by_external_id(uow: UnitOfWork, source_key: str, external_id: str) -> UUID | None:
