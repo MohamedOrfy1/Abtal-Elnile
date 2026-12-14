@@ -6,6 +6,7 @@
 <form class="filters" method="get" action="/console/queue"
       hx-get="/console/queue" hx-target="#queue" hx-swap="outerHTML" hx-trigger="change" hx-push-url="true">
   {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+  {% if filters.athlete_external_id %}<input type="hidden" name="source" value="{{ filters.athlete_external_id }}">{% endif %}
   <label>{{ t("queue.filter.status") }}
     <select name="review_status">
       <option value="">{{ t("queue.filter.all") }}</option>
@@ -32,6 +33,9 @@
   </label>
   <noscript><button class="button secondary" type="submit">{{ t("queue.filter.apply") }}</button></noscript>
 </form>
+{% if filters.athlete_external_id %}
+<p class="meta">{{ t("queue.source_only", source=filters.athlete_external_id) }} <a href="/console/queue">{{ t("queue.all_results") }}</a></p>
+{% endif %}
 {% if filters.batch_id %}
 <p class="meta">{{ t("queue.batch_only") }} <a href="/console/queue">{{ t("queue.all_batches") }}</a></p>
 {% endif %}

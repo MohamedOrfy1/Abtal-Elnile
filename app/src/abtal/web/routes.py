@@ -254,11 +254,15 @@ async def batch_page(console: CurrentConsole, batch_id: UUID) -> HTMLResponse:
 
 
 def _filters(
-    review_status: str | None, match_status: str | None, sport: str | None, batch: UUID | None
+    review_status: str | None,
+    match_status: str | None,
+    sport: str | None,
+    batch: UUID | None,
+    source: str | None = None,
 ) -> curation.StagedFilter:
     review = curation.ReviewStatus(review_status) if review_status else None
     match = curation.MatchStatus(match_status) if match_status else None
-    return curation.StagedFilter(batch, review, match, sport or None)
+    return curation.StagedFilter(batch, review, match, sport or None, source or None)
 
 
 def _queue_query(filters: curation.StagedFilter, **extra: str) -> str:
@@ -267,6 +271,7 @@ def _queue_query(filters: curation.StagedFilter, **extra: str) -> str:
         "match_status": filters.match_status.value if filters.match_status else "",
         "sport": filters.sport_key or "",
         "batch": str(filters.batch_id) if filters.batch_id else "",
+        "source": filters.athlete_external_id or "",
         **extra,
     }
     return urlencode({k: v for k, v in params.items() if v})
@@ -278,6 +283,8 @@ async def _queue(
     cursor: UUID | None,
     *,
     published: list[curation.PublishOutcome] | None = None,
+    bulk_matched: curation.BulkMatchOutcome | None = None,
+    approved: curation.ApprovalOutcome | None = None,
     failure: ActionFailedError | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
@@ -298,6 +305,10 @@ async def _queue(
         next_query=_queue_query(filters, cursor=next_cursor) if next_cursor else None,
         first_query=_queue_query(filters) if cursor else None,
         published=published,
+        bulk_matched=bulk_matched,
+        approved=approved,
+        max_approval=curation.MAX_APPROVAL,
+        source_query=lambda external_id: urlencode({"source": external_id}),
         failure=failure,
     )
 
@@ -310,10 +321,11 @@ async def queue(
     match_status: Annotated[str | None, Query()] = None,
     sport: Annotated[str | None, Query()] = None,
     batch: Annotated[str | None, Query()] = None,
+    source: Annotated[str | None, Query()] = None,
     cursor: Annotated[str | None, Query()] = None,
 ) -> HTMLResponse:
     try:
-        filters = _filters(review_status or None, match_status or None, sport, _uuid(batch))
+        filters = _filters(review_status or None, match_status or None, sport, _uuid(batch), source)
     except ValueError:
         filters = curation.StagedFilter()
     return await _queue(console, filters, _uuid(cursor))
@@ -338,6 +350,49 @@ async def publish_selected(
             console, filters, None, failure=failure, status_code=failure.status_code
         )
     return await _queue(console, filters, None, published=outcomes)
+
+
+# ---------------------------------------------------------------- bulk actions (build step 15d)
+
+
+@router.post("/bulk/athletes")
+async def create_athletes_from_source_ids(
+    console: CurrentConsole,
+    sport: Annotated[str | None, Form()] = None,
+    batch: Annotated[str | None, Form()] = None,
+    source: Annotated[str | None, Form()] = None,
+) -> HTMLResponse:
+    filters = _filters(None, None, sport, _uuid(batch), source)
+    try:
+        with _as_action_errors():
+            outcome = await curation.create_athletes_from_source_ids(
+                console.database, console.plugins, filters, console.principal
+            )
+    except ActionFailedError as failure:
+        return await _queue(
+            console, filters, None, failure=failure, status_code=failure.status_code
+        )
+    return await _queue(console, filters, None, bulk_matched=outcome)
+
+
+@router.post("/bulk/approvals")
+async def approve_all(
+    console: CurrentConsole,
+    sport: Annotated[str | None, Form()] = None,
+    batch: Annotated[str | None, Form()] = None,
+    source: Annotated[str | None, Form()] = None,
+) -> HTMLResponse:
+    filters = _filters(None, None, sport, _uuid(batch), source)
+    try:
+        with _as_action_errors():
+            outcome = await curation.approve_all(
+                console.database, console.plugins, filters, console.principal
+            )
+    except ActionFailedError as failure:
+        return await _queue(
+            console, filters, None, failure=failure, status_code=failure.status_code
+        )
+    return await _queue(console, filters, None, approved=outcome)
 
 
 def _uuid(value: str | None) -> UUID | None:

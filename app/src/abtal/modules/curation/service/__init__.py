@@ -22,11 +22,14 @@ from abtal.modules.curation import repository as repo
 from abtal.modules.curation.domain import (
     CSV_SOURCE_KEY,
     POSSIBLE_MATCH,
+    ApprovalOutcome,
     AthleteFields,
     Batch,
     BatchKind,
     BatchNotFoundError,
     BatchStatus,
+    BulkMatchOutcome,
+    BulkSkipError,
     Candidate,
     CurationError,
     InvalidInputError,
@@ -39,11 +42,14 @@ from abtal.modules.curation.domain import (
     RowDraft,
     SelfVerificationError,
     SkippedRow,
+    SkipReason,
+    SourceGroup,
     SourceRun,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
     adapter_subject,
+    approval_skip_reason,
     check_can_match,
     check_can_publish,
     check_can_reject,
@@ -57,6 +63,7 @@ from abtal.modules.curation.domain import (
     read_csv,
     source_item_problem,
     split_external_id,
+    split_name,
 )
 from abtal.platform.auth import Principal, Role
 from abtal.platform.db import Database
@@ -69,12 +76,15 @@ from abtal.sports.registry import PluginRegistry, UnknownPluginError
 __all__ = [
     "BATCH_COMPLETED",
     "BATCH_UPLOADED",
+    "MAX_APPROVAL",
     "MAX_PUBLICATION",
+    "ApprovalOutcome",
     "AthleteFields",
     "Batch",
     "BatchKind",
     "BatchNotFoundError",
     "BatchStatus",
+    "BulkMatchOutcome",
     "Candidate",
     "CurationError",
     "InvalidInputError",
@@ -85,14 +95,18 @@ __all__ = [
     "PublishOutcome",
     "ReviewStatus",
     "SelfVerificationError",
+    "SkipReason",
     "SkippedRow",
+    "SourceGroup",
     "SourceRun",
     "StagedFilter",
     "StagedResult",
     "StagedResultNotFoundError",
+    "approve_all",
     "confirm_athlete",
     "correct_result",
     "create_athlete_for",
+    "create_athletes_from_source_ids",
     "get_batch",
     "get_staged",
     "list_staged",
@@ -100,6 +114,7 @@ __all__ = [
     "receive_csv",
     "reject",
     "retract_result",
+    "source_groups",
     "sport_template",
     "stage_batch",
     "stage_source_run",
@@ -111,6 +126,7 @@ BATCH_UPLOADED = "ingestion.batch_uploaded.v1"
 BATCH_COMPLETED = "ingestion.batch_completed.v1"
 STAGER = Actor.system("csv_import")
 MAX_PUBLICATION = 100  # staged results per publication request
+MAX_APPROVAL = 300  # rows one "approve all" call verifies and publishes; the rest wait for the next
 
 # What can stop one staged result from publishing without stopping the others.
 PUBLISH_ERRORS = (
@@ -576,6 +592,195 @@ def _publishable(staged: StagedResult) -> tuple[str, date, str, str, UUID, str]:
     ):
         raise NotReadyError(f"staged result {staged.id} is missing event or athlete details")
     return name_en, event_date, discipline, category, athlete_id, source_url
+
+
+# ---------------------------------------------------------------- bulk curation (build step 15d)
+
+
+async def create_athletes_from_source_ids(
+    database: Database, plugins: PluginRegistry, filters: StagedFilter, principal: Principal
+) -> BulkMatchOutcome:
+    """Give every source athlete still waiting for a match an athlete of their own, from what the
+    source wrote, each in its own transaction (US-11 at a source's scale).
+
+    Only rows with a source ID: the ID is what makes the next import match by itself. A source ID
+    some athlete already holds matches its rows to that athlete. A source athlete is left for a
+    person when the name alone already looks like someone on the platform (creating them might
+    make a duplicate), when the name is one word, or when the rows disagree on gender.
+    """
+    actor = _require(principal, Role.CURATOR)
+    async with unit_of_work(database) as uow:
+        waiting = await repo.unmatched_with_source(uow.session, filters)
+    groups: dict[str, list[StagedResult]] = {}
+    for row in waiting:
+        groups.setdefault(row.athlete.external_id or "", []).append(row)
+
+    created = linked = matched = 0
+    skipped: list[tuple[str, str]] = []
+    for external_id, rows in groups.items():
+        try:
+            async with unit_of_work(database) as uow:
+                was_linked, count = await _athlete_for_source_id(
+                    uow, plugins, external_id, rows, actor
+                )
+        except BulkSkipError as reason:
+            skipped.append((external_id, str(reason)))
+            continue
+        except PUBLISH_ERRORS as exc:
+            skipped.append((external_id, str(exc)))
+            continue
+        linked += was_linked
+        created += not was_linked
+        matched += count
+    logger.info(
+        "curation.athletes_created_from_source_ids",
+        created=created,
+        linked=linked,
+        rows=matched,
+        skipped=len(skipped),
+    )
+    return BulkMatchOutcome(created, linked, matched, tuple(skipped))
+
+
+async def _athlete_for_source_id(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    external_id: str,
+    rows: Sequence[StagedResult],
+    actor: Actor,
+) -> tuple[bool, int]:
+    """Match one source athlete's rows: (whether the athlete already existed, rows matched)."""
+    first = await _locked(uow, rows[0].id)
+    if first.review_status is not ReviewStatus.PENDING or first.athlete_id is not None:
+        raise BulkSkipError("someone matched these rows meanwhile")
+    source, ident = split_external_id(external_id)
+    owner = await athletes.athlete_by_external_id(uow, source, ident)
+    if owner is not None:
+        matched = replace(first, match_status=MatchStatus.CONFIRMED, athlete_id=owner)
+        action = "staged_result.matched_by_source_id"
+    else:
+        new = _new_athlete(plugins, rows)
+        registered = await athletes.register_athlete(uow, new, actor)
+        matched = replace(first, match_status=MatchStatus.NEW, athlete_id=registered.id)
+        action = "staged_result.matched"
+    await _remember_source_identity(uow, matched, actor)
+    saved = await _save(uow, first, matched, action, actor)
+    return owner is not None, 1 + await _match_siblings(uow, saved, actor)
+
+
+def _new_athlete(plugins: PluginRegistry, rows: Sequence[StagedResult]) -> athletes.NewAthlete:
+    """The athlete as the source wrote them, or ``BulkSkipError`` when a person must decide."""
+    if any(row.match_status is MatchStatus.SUGGESTED for row in rows):
+        raise BulkSkipError("looks like an athlete already on the platform: match by hand")
+    written = rows[0].athlete
+    english = split_name(written.name_en)
+    arabic = split_name(written.name_ar)
+    if english is None and arabic is None:
+        raise BulkSkipError("the name is one word: add the athlete by hand")
+    genders = {_gender_of(plugins, row) for row in rows}
+    if len(genders) != 1 or None in genders:
+        raise BulkSkipError("the rows don't say one gender: add the athlete by hand")
+    births = {row.athlete.birth_date for row in rows if row.athlete.birth_date}
+    if len(births) > 1:
+        raise BulkSkipError("the rows give different dates of birth: add the athlete by hand")
+    (gender,) = genders
+    assert gender is not None  # noqa: S101  (checked above)
+    return athletes.NewAthlete(
+        names=athletes.AthleteNames(
+            given_ar=arabic[0] if arabic else None,
+            family_ar=arabic[1] if arabic else None,
+            given_en=english[0] if english else None,
+            family_en=english[1] if english else None,
+        ),
+        gender=gender,
+        birth_date=next(iter(births), None),
+    )
+
+
+def _gender_of(plugins: PluginRegistry, row: StagedResult) -> athletes.AthleteGender | None:
+    """The gender the row's category is for; None for a mixed or unknown category."""
+    categories = {c.key: c.gender.value for c in plugins.sport(row.sport_key).categories}
+    value = categories.get(row.category_key or "")
+    known = {g.value for g in athletes.AthleteGender}
+    return athletes.AthleteGender(value) if value in known else None
+
+
+async def approve_all(
+    database: Database, plugins: PluginRegistry, filters: StagedFilter, principal: Principal
+) -> ApprovalOutcome:
+    """Verify and publish every row under the filters that an editor could verify and publish one
+    by one, each in its own transaction, oldest first, up to ``MAX_APPROVAL`` per call.
+
+    The same rules as one row: never a row this editor entered (four eyes), never one with
+    problems or without an athlete; those are counted by reason and left for a person. Each row is
+    audited as verified in bulk, then published, so the decision stays traceable to the editor.
+    """
+    actor = _require(principal, Role.EDITOR)
+    async with unit_of_work(database) as uow:
+        candidates = await repo.approval_candidates(uow.session, filters)
+    reasons: dict[str, int] = {}
+    eligible: list[UUID] = []
+    for row in candidates:
+        reason = approval_skip_reason(row, principal.subject)
+        if reason is None:
+            eligible.append(row.id)
+        else:
+            reasons[reason.value] = reasons.get(reason.value, 0) + 1
+
+    verified = published = 0
+    failed: list[tuple[UUID, str]] = []
+    for staged_id in eligible[:MAX_APPROVAL]:
+        try:
+            async with unit_of_work(database) as uow:
+                was_pending = await _approve_one(uow, plugins, staged_id, principal, actor)
+        except PUBLISH_ERRORS as exc:
+            logger.info(
+                "curation.approve_refused", staged_result_id=str(staged_id), reason=str(exc)
+            )
+            failed.append((staged_id, str(exc)))
+            continue
+        verified += was_pending
+        published += 1
+    outcome = ApprovalOutcome(
+        verified=verified,
+        published=published,
+        skipped=tuple(sorted(reasons.items())),
+        failed=tuple(failed),
+        remaining=max(0, len(eligible) - MAX_APPROVAL),
+    )
+    logger.info(
+        "curation.approved_in_bulk",
+        verified=verified,
+        published=published,
+        skipped=sum(reasons.values()),
+        failed=len(failed),
+        remaining=outcome.remaining,
+    )
+    return outcome
+
+
+async def _approve_one(
+    uow: UnitOfWork, plugins: PluginRegistry, staged_id: UUID, principal: Principal, actor: Actor
+) -> bool:
+    """Verify (if still pending) and publish one row; True when this call verified it."""
+    staged = await _locked(uow, staged_id)
+    was_pending = staged.review_status is ReviewStatus.PENDING
+    if was_pending:
+        check_can_verify(staged, principal.subject)
+        verified = replace(
+            staged, review_status=ReviewStatus.VERIFIED, verified_by=principal.subject
+        )
+        await _save(uow, staged, verified, "staged_result.verified_in_bulk", actor)
+    await _publish_one(uow, plugins, staged_id, actor)
+    return was_pending
+
+
+async def source_groups(
+    uow: UnitOfWork, filters: StagedFilter, principal: Principal
+) -> list[SourceGroup]:
+    """Pending rows grouped by source athlete, the largest group first."""
+    _require(principal, Role.CURATOR)
+    return await repo.source_groups(uow.session, filters)
 
 
 # ---------------------------------------------------------------- corrections and retractions

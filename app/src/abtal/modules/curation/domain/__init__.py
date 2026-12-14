@@ -205,6 +205,7 @@ class StagedFilter:
     review_status: ReviewStatus | None = None
     match_status: MatchStatus | None = None
     sport_key: str | None = None
+    athlete_external_id: str | None = None  # one source athlete's rows: "enwiki:Mostafa_Asal"
 
 
 @dataclass(frozen=True)
@@ -626,3 +627,75 @@ def check_can_publish(staged: StagedResult) -> None:
             f"staged result {staged.id} is {staged.review_status.value}: only verified results "
             "can be published"
         )
+
+
+# ---------------------------------------------------------------- bulk curation (build step 15d)
+
+
+class BulkSkipError(CurationError):
+    """A bulk action leaves this source athlete for a person; the message says why."""
+
+
+@dataclass(frozen=True)
+class BulkMatchOutcome:
+    """What "create athletes from source IDs" did: athletes created or found, rows matched, and
+    the source athletes it left for a person (with the reason)."""
+
+    athletes_created: int = 0
+    athletes_linked: int = 0  # already on the platform under that source ID
+    rows_matched: int = 0
+    skipped: tuple[tuple[str, str], ...] = ()  # (source ID, why)
+
+
+@dataclass(frozen=True)
+class ApprovalOutcome:
+    """What "approve all" did: rows verified, rows published, and the rest by reason."""
+
+    verified: int = 0
+    published: int = 0
+    skipped: tuple[tuple[str, int], ...] = ()  # (reason, how many)
+    failed: tuple[tuple[UUID, str], ...] = ()
+    remaining: int = 0  # eligible rows left for the next call (one call approves a few hundred)
+
+
+@dataclass(frozen=True)
+class SourceGroup:
+    """One source athlete's pending rows: the ID (or, without one, the name as written), how many
+    rows, how many still wait for an athlete, and the athlete already matched, if any."""
+
+    key: str
+    external_id: str | None
+    name_en: str | None
+    name_ar: str | None
+    rows: int
+    unmatched: int
+    athlete_id: UUID | None
+
+
+class SkipReason(StrEnum):
+    ENTERED_BY_YOU = "entered_by_you"  # four eyes: another editor must verify it
+    HAS_PROBLEMS = "has_problems"
+    NO_ATHLETE = "no_athlete"
+
+
+def approval_skip_reason(staged: StagedResult, editor_subject: str) -> SkipReason | None:
+    """Why "approve all" must leave this row for a person; None when it may verify and publish
+    it. The same checks as verifying one row (``check_can_verify``), as reasons, not errors."""
+    if staged.review_status is ReviewStatus.VERIFIED:
+        return None  # verified by someone: publishing is what's left
+    if staged.entered_by == editor_subject:
+        return SkipReason.ENTERED_BY_YOU
+    if staged.validation_errors:
+        return SkipReason.HAS_PROBLEMS
+    if staged.match_status not in {MatchStatus.CONFIRMED, MatchStatus.NEW}:
+        return SkipReason.NO_ATHLETE
+    return None
+
+
+def split_name(full: str | None) -> tuple[str, str] | None:
+    """Given and family name from a full name as sources write it: the first word, then the rest
+    ("Nour El Sherbini" -> "Nour", "El Sherbini"). None for one word: a person must decide."""
+    words = (full or "").split()
+    if len(words) < 2:  # noqa: PLR2004
+        return None
+    return words[0], " ".join(words[1:])
