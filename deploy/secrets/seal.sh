@@ -21,6 +21,8 @@ if [[ -z "${SEAL_CMD:-}" ]]; then
   command -v kubeseal >/dev/null || { echo "kubeseal is not installed" >&2; exit 2; }
 fi
 
+# The env file is a parameter, so ShellCheck can't follow it; prod.env.example lists its keys.
+# shellcheck source=/dev/null
 set -a; source "$env_file"; set +a
 required=(ABTAL_DB_PASSWORD KEYCLOAK_DB_PASSWORD RABBITMQ_PASSWORD RABBITMQ_ERLANG_COOKIE
           MEILI_MASTER_KEY KEYCLOAK_ADMIN_PASSWORD ABTAL_WEB_CLIENT_SECRET GHCR_USERNAME GHCR_TOKEN
