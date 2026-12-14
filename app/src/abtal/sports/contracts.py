@@ -4,9 +4,10 @@ Plug-ins receive plain data and return plain data. They get no database session 
 client, except ``SourcePlugin.fetch``, which is handed the runner's rate-limited client. So a
 plug-in needs nothing but this module: frozen dataclasses for the data, protocols for the plug-ins.
 
-Version 1 is shaped by squash and swimming (build step 6) and the first source (build step 11),
-and frozen once fencing and pentathlon are built against it. After that, a breaking change
-means version 2.
+Version 1 was shaped by squash and swimming (build step 6) and the first source (build step 11),
+and frozen at build step 15, once fencing and pentathlon were built against it. The surface is
+recorded in contracts/plugins/contract.v1.json (``abtal.sports.surface``); a breaking change is
+version 2.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
