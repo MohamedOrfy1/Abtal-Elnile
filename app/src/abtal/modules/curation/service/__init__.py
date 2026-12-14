@@ -11,6 +11,7 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -46,11 +47,13 @@ from abtal.modules.curation.domain import (
     SkipReason,
     SourceGroup,
     SourceRun,
+    StagedEdit,
     StagedFilter,
     StagedResult,
     StagedResultNotFoundError,
     adapter_subject,
     approval_skip_reason,
+    check_can_edit,
     check_can_match,
     check_can_publish,
     check_can_reject,
@@ -59,6 +62,7 @@ from abtal.modules.curation.domain import (
     csv_template,
     draft_rows,
     draft_source_item,
+    edited,
     external_key,
     match_score,
     read_csv,
@@ -101,6 +105,7 @@ __all__ = [
     "SkippedRow",
     "SourceGroup",
     "SourceRun",
+    "StagedEdit",
     "StagedFilter",
     "StagedResult",
     "StagedResultNotFoundError",
@@ -109,6 +114,7 @@ __all__ = [
     "correct_result",
     "create_athlete_for",
     "create_athletes_from_source_ids",
+    "edit_staged",
     "get_batch",
     "get_staged",
     "list_staged",
@@ -484,6 +490,44 @@ async def create_athlete_for(
     saved = await _save(uow, staged, matched, "staged_result.matched", actor)
     await _match_siblings(uow, saved, actor)
     return saved
+
+
+async def edit_staged(
+    uow: UnitOfWork,
+    plugins: PluginRegistry,
+    staged_id: UUID,
+    edit: StagedEdit,
+    principal: Principal,
+) -> StagedResult:
+    """A curator fixes a pending row before review (US-11): the fields given change, the row's
+    problems are found again, and the curator joins its editors, so they can't verify it."""
+    actor = _require(principal, Role.CURATOR)
+    staged = await _locked(uow, staged_id)
+    check_can_edit(staged)
+    updated = edited(staged, edit, plugins.sport(staged.sport_key), principal.subject)
+    await repo.save_details(uow.session, updated)
+    changed = edit.changes()
+    await _audit(
+        uow,
+        actor=actor,
+        action="staged_result.edited",
+        entity_type="staged_result",
+        entity_id=staged.id,
+        before={name: _jsonable(getattr(staged, name)) for name in changed},
+        after={
+            **{name: _jsonable(value) for name, value in changed.items()},
+            "problems": len(updated.validation_errors),
+        },
+    )
+    return updated
+
+
+def _jsonable(value: object) -> object:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, StrEnum):
+        return value.value
+    return value
 
 
 async def verify(uow: UnitOfWork, staged_id: UUID, principal: Principal) -> StagedResult:

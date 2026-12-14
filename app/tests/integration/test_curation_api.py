@@ -386,6 +386,26 @@ async def test_a_bulk_scope_takes_only_known_fields(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+async def test_a_curator_fixes_a_row_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    [row] = await uploaded_and_staged(client, db, plugins, 1)
+
+    fixed = client.patch(
+        f"/curation/v1/staged-results/{row['id']}",
+        json={"competition_name_en": "  Nationals 2026 ", "rank": 2},
+        headers=auth(CURATOR),
+    )
+    unknown = client.patch(
+        f"/curation/v1/staged-results/{row['id']}", json={"athlete": "x"}, headers=auth(CURATOR)
+    )
+
+    assert fixed.status_code == 200, fixed.text
+    assert (fixed.json()["competition_name_en"], fixed.json()["rank"]) == ("Nationals 2026", 2)
+    assert fixed.json()["edited_by"] == ["kc-curator"]
+    assert unknown.status_code == 422
+
+
 # ---------------------------------------------------------------- merging athletes
 
 

@@ -844,6 +844,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      tags:
+      - curation
+      summary: Fix a pending staged result's event or result fields; its problems are found again
+      operationId: edit_staged_result_curation_v1_staged_results__staged_id__patch
+      security:
+      - keycloak: []
+      parameters:
+      - name: staged_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Staged Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StagedEditIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedResultOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /curation/v1/staged-results/{staged_id}/match:
     post:
       tags:
@@ -1737,6 +1771,14 @@ components:
       - city
       - events
       title: CompetitionDetail
+    CompetitionLevel:
+      type: string
+      enum:
+      - local
+      - national
+      - continental
+      - world
+      title: CompetitionLevel
     CompetitionOut:
       properties:
         name_ar:
@@ -1943,6 +1985,14 @@ components:
       - competition
       - items
       title: EventResults
+    EventRound:
+      type: string
+      enum:
+      - heat
+      - semi
+      - final
+      - draw
+      title: EventRound
     HTTPValidationError:
       properties:
         detail:
@@ -2568,6 +2618,70 @@ components:
       - schema_versions
       - has_matches
       title: SportOut
+    StagedEditIn:
+      properties:
+        source_url:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Source Url
+        competition_name_en:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          title: Competition Name En
+        competition_name_ar:
+          anyOf:
+          - type: string
+            maxLength: 300
+          - type: 'null'
+          title: Competition Name Ar
+        competition_level:
+          anyOf:
+          - $ref: '#/components/schemas/CompetitionLevel'
+          - type: 'null'
+        event_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Event Date
+        discipline:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Discipline
+          examples:
+          - singles
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+          examples:
+          - senior_women
+        round:
+          anyOf:
+          - $ref: '#/components/schemas/EventRound'
+          - type: 'null'
+        rank:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: Rank
+        payload:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Payload
+      additionalProperties: false
+      type: object
+      title: StagedEditIn
+      description: The fields to fix; those left out stay as they are. The athlete is changed by matching.
     StagedResultOut:
       properties:
         id:
@@ -2664,6 +2778,12 @@ components:
         entered_by:
           type: string
           title: Entered By
+        edited_by:
+          items:
+            type: string
+          type: array
+          title: Edited By
+          description: 'Who changed it before review: none may verify it'
         verified_by:
           anyOf:
           - type: string
@@ -2705,6 +2825,7 @@ components:
       - candidates
       - review_status
       - entered_by
+      - edited_by
       - verified_by
       - rejection_reason
       - result_id
