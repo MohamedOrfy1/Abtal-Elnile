@@ -1,0 +1,15 @@
+# Managed by Ansible (infra/ansible, role k3s).
+node-name: {{ inventory_hostname }}
+cluster-cidr: {{ k3s_pod_cidr }}
+service-cidr: {{ k3s_service_cidr }}
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+# servicelb would publish Traefik on the server's ports 80 and 443 past ufw, so visitors could
+# skip Cloudflare. cloudflared reaches Traefik inside the cluster instead.
+disable:
+  - servicelb
+kubelet-arg:
+  - system-reserved=cpu=200m,memory=600Mi
+  - eviction-hard=memory.available<200Mi,nodefs.available<10%
+  - image-gc-high-threshold=80
+  - image-gc-low-threshold=70

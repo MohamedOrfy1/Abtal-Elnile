@@ -9,7 +9,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    repoURL: git@github.com:MohamedOrfy1/Abtal-Elnile.git
     targetRevision: main
     path: deploy/secrets
   destination:
@@ -27,7 +27,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    repoURL: git@github.com:MohamedOrfy1/Abtal-Elnile.git
     targetRevision: main
     path: deploy/platform
   destination:
@@ -45,7 +45,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/MohamedOrfy1/Abtal-Elnile.git
+    repoURL: git@github.com:MohamedOrfy1/Abtal-Elnile.git
     targetRevision: main
     path: deploy/app/overlays/prod
   destination:
