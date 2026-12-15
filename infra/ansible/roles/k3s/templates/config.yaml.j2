@@ -8,6 +8,9 @@ secrets-encryption: true
 # skip Cloudflare. cloudflared reaches Traefik inside the cluster instead.
 disable:
   - servicelb
+# NodePorts skip ufw too, so they answer on the loopback address only.
+kube-proxy-arg:
+  - nodeport-addresses=127.0.0.0/8
 kubelet-arg:
   - system-reserved=cpu=200m,memory=600Mi
   - eviction-hard=memory.available<200Mi,nodefs.available<10%

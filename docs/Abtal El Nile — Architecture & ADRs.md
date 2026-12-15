@@ -274,7 +274,7 @@ Memory budget (estimates, to be measured in week 4):
 
 - **Production runs on this VPS**, paid monthly, with the platform unchanged: single-node k3s, Traefik, Cloudflare Tunnel, Argo CD.
 - **The host is rented by hand.** The provider has no API we use, so there is no Terraform host module for it. Ansible starts from a fresh Ubuntu server and an SSH key. Terraform still owns Cloudflare, the backup bucket and Grafana Cloud.
-- **The server accepts SSH and nothing else.** The provider offers no cloud firewall by default, so UFW on the server is the only one. k3s's servicelb is disabled, because the ports it publishes skip UFW and would let visitors go around Cloudflare. The Kubernetes API is reached through an SSH tunnel.
+- **The server accepts SSH and nothing else.** The provider offers no cloud firewall by default, so UFW on the server is the only one. k3s's servicelb is disabled, because the ports it publishes skip UFW and would let visitors go around Cloudflare. NodePorts skip it too, so kube-proxy serves them on the loopback address only and Traefik's service is a ClusterIP. The Kubernetes API is reached through an SSH tunnel.
 - **SSH stays open to any address**, unlike ADR-013's plan, because the developer's home address changes. In exchange only one non-root account may sign in, with a key, and fail2ban bans repeated failures.
 - **The server's address stays out of Git**, so the origin isn't published next to the domain.
 
