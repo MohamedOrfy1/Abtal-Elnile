@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Mohamed Orfy
 
-One monorepo holds the app, plug-ins, contracts, Kubernetes manifests and infrastructure code. Every production change, code or config, is a Git commit that CI checks and Argo CD applies to the server's k3s cluster (a single VM, first on Azure for Students credit, ADR-013).
+One monorepo holds the app, plug-ins, contracts, Kubernetes manifests and infrastructure code. Every production change, code or config, is a Git commit that CI checks and Argo CD applies to the server's k3s cluster (a single VPS, ADR-014).
 
 ## Repository layout
 
@@ -42,8 +42,8 @@ abtal-elnile/
 │       └── overlays/prod/     # image tags (bumped by CI), replicas, resources
 ├── infra/
 │   ├── ansible/               # inventory, roles: base, hardening, k3s, argocd-bootstrap
-│   └── terraform/             # hosts/<provider> (the VM; azure first, ADR-013), Cloudflare
-│                              # (DNS, tunnel, cache), backup bucket, Grafana Cloud
+│   └── terraform/             # Cloudflare (DNS, tunnel, cache), backup bucket, Grafana
+│                              # Cloud; hosts/<provider> if a later host has an API (ADR-014)
 ├── loadtests/                 # k6 scenarios and reports
 ├── docs/                      # PRD, ADRs, domain model, API, this plan (exported)
 ├── compose.yaml               # local dependencies
@@ -55,13 +55,13 @@ One repository keeps a change to code, contract and manifests in a single pull r
 
 ## Environments
 
-Three environments; there is no staging cluster. The server (ADR-013: one VM, first on Azure for Students credit, sized for the 8 GB budget) has no room for a second copy, and v1 doesn't need one.
+Three environments; there is no staging cluster. The server (ADR-014: one VPS, sized for the 8 GB budget) has no room for a second copy, and v1 doesn't need one.
 
 | Environment | Where | How it runs | Used for |
 | --- | --- | --- | --- |
 | Local | Your development machine | App on the host with `uv run` and hot reload; Postgres, RabbitMQ, Redis, Meilisearch and Keycloak from `compose.yaml` | Day-to-day coding, quick manual checks |
 | CI | GitHub Actions runners | Testcontainers start real Postgres and RabbitMQ per test session; the full compose stack runs for end-to-end tests; manifests are rendered and validated with kubeconform | Every pull request and every merge |
-| Production | One VM with k3s, first on Azure for Students (ADR-013) | Argo CD applies `deploy/` from `main` | The public site and the demo |
+| Production | One VPS with k3s (ADR-014) | Argo CD applies `deploy/` from `main` | The public site and the demo |
 
 Without staging, safety comes from three things: contract and end-to-end tests in CI, backward-compatible database migrations (expand, then contract, never both in one release), and one-command rollback by reverting the tag commit.
 
@@ -110,13 +110,13 @@ The Sealed Secrets private key is the one secret that cannot be rebuilt from Git
 
 ## Server setup
 
-From an empty cloud account to a running site (ADR-013). Steps 2 to 8 are automated and don't depend on the provider except step 2's host module; rerunning them is safe. Moving to another host is the same procedure plus a Postgres restore (see Disaster recovery).
+From a fresh server to a running site (ADR-013, ADR-014). Steps 2 to 6 are automated and don't depend on the provider; rerunning them is safe. The Ansible steps are in `infra/ansible/README.md`. Moving to another host is the same procedure plus a Postgres restore (see Disaster recovery).
 
-1. **Accounts (by hand, once).** The host's account (first: Azure for Students, activated through the GitHub Student Developer Pack, no credit card) with a service principal for Terraform and a budget alert on the credit; a domain added to Cloudflare's free plan (the pack offers a free one for a year); the backup bucket's account (R2, or Backblaze B2 without a card); Grafana Cloud. Their tokens go in a local `terraform.tfvars` that is never committed.
-2. **`terraform apply`** (in `infra/terraform`): the active host module (`hosts/azure` first: network, a firewall allowing SSH from your address only, an 8 GB Ubuntu 24.04 VM with your SSH key); then DNS records, the tunnel, cache rules, the backup bucket (also holding Terraform's own state) and the Grafana Cloud stack. Outputs the server's address and the tunnel token, which you seal into `deploy/`.
-3. **`ansible-playbook base.yml`**: packages, time sync, swap off (k3s prefers it), log rotation, node\_exporter.
-4. **`ansible-playbook hardening.yml`**: SSH keys only and no root login, UFW allowing SSH from your address only (as the cloud firewall does), fail2ban, automatic security updates.
-5. **`ansible-playbook k3s.yml`**: single-node k3s with Traefik, local-path storage on the boot volume, kubeconfig fetched to your machine.
+1. **Accounts (by hand, once).** The server, rented by hand with Ubuntu 24.04 and your SSH key (ADR-014); a domain added to Cloudflare's free plan (the pack offers a free one for a year); the backup bucket's account (R2, or Backblaze B2 without a card); Grafana Cloud. Their tokens go in a local `terraform.tfvars` that is never committed.
+2. **`terraform apply`** (in `infra/terraform`): DNS records, the tunnel, cache rules, the backup bucket (also holding Terraform's own state) and the Grafana Cloud stack. Outputs the tunnel token, which you seal into `deploy/`.
+3. **`ansible-playbook base.yml`**: packages, the `ops` administrator, swap off (k3s prefers it), a size limit on the journal. Host metrics come with the monitoring step.
+4. **`ansible-playbook hardening.yml`**: SSH keys only and no root login, UFW allowing only SSH (from any address, ADR-014), fail2ban, automatic security updates with a night-time reboot when needed.
+5. **`ansible-playbook k3s.yml`**: single-node k3s with Traefik but without servicelb (ADR-014), local-path storage on the boot volume, kubeconfig fetched to your machine.
 6. **`ansible-playbook argocd-bootstrap.yml`**: installs Argo CD and the app-of-apps, then restores the Sealed Secrets key (or generates and exports a new one on first setup). From here Argo CD installs everything else from Git.
 7. **Images.** CI publishes every image for `linux/arm64` and `linux/amd64`, so the host may be either.
 8. **Check.** `kubectl get applications -n argocd` shows every app Synced and Healthy; the public URL answers through Cloudflare.
@@ -136,7 +136,7 @@ SLOs come from the PRD; alerts fire on the symptoms a user would notice, plus th
 | Adapter runs | Alert after 2 failed runs in a row for one source | Kubernetes Job metrics |
 | Backups | Alert if the last archived WAL is older than 15 min, or the weekly restore test fails | CloudNativePG metrics, restore job status |
 | Server health | Alert above 85% disk or 90% memory | node\_exporter |
-| Hosting credit | Alert at 50% and 80% of the Azure credit (ADR-013), so the move to the next host is planned | Azure budget alert by email |
+| Hosting payment | A reminder a week before each monthly payment (ADR-014) | Calendar |
 
 ## Testing strategy
 
@@ -158,7 +158,7 @@ Coverage targets: 90% for domain code and plug-ins, 80% overall. CI reports cove
 | A pod or worker crashes | None | Kubernetes restarts it; queued events and outbox rows are processed after restart |
 | Bad deploy | None | `git revert` the tag commit; Argo CD rolls back within its sync interval. Migrations are expand-only, so old code still runs on the new schema |
 | Postgres data corrupted or deleted by mistake | Up to the chosen recovery point | CloudNativePG point-in-time recovery from R2 into a new cluster, then switch the app's database secret |
-| The VM or its disk is lost, the credit runs out, or we move host | ≤ 15 min of writes (none for a planned move) | Steps 2–8 of Server setup on the new VM, with that provider's host module (ADR-013), restoring the Sealed Secrets key; the Postgres cluster bootstraps from the offsite backup. Target: site back within 1 hour |
+| The VM or its disk is lost, or we move host | ≤ 15 min of writes (none for a planned move) | Server setup on the new VM (ADR-013), restoring the Sealed Secrets key; the Postgres cluster bootstraps from the offsite backup. Target: site back within 1 hour |
 | The VM restarts (maintenance or a crash) | None | Cloudflare keeps serving cached pages; k3s and all workloads start automatically when it comes back |
 | Meilisearch or Redis lost | None | Both are rebuilt: a reindex job replays from Postgres; Redis starts empty, which signs curators out of the console (their sessions live there) |
 

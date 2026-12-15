@@ -1,0 +1,6 @@
+---
+- name: Argo CD and the app of apps
+  hosts: all
+  become: true
+  roles:
+    - argocd

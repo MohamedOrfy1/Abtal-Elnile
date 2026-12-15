@@ -1,0 +1,93 @@
+---
+# Signing in as the administrator proves that account works before root's access is removed.
+- name: Refuse to run as root
+  ansible.builtin.assert:
+    that: ansible_user == admin_user
+    fail_msg: "Run base.yml first, then connect as {{ admin_user }} (inventory.yml)."
+
+- name: Configure sshd
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-abtal.conf
+    content: |
+      # sshd keeps the first value it reads, so this file sorts before the provider's.
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      X11Forwarding no
+      AllowUsers {{ admin_user }}
+    mode: "0644"
+  notify: Reload sshd
+
+- name: Check the sshd configuration
+  ansible.builtin.command: sshd -t
+  changed_when: false
+
+- name: Read the firewall rules
+  ansible.builtin.command: ufw status
+  register: hardening_ufw
+  changed_when: false
+  check_mode: false
+
+# The provider ships about a hundred rules that deny what the default policy already denies.
+- name: Drop the provider's firewall rules
+  community.general.ufw:
+    state: reset
+  when: "'6660/tcp' in hardening_ufw.stdout"
+
+- name: Deny incoming and forwarded traffic by default
+  community.general.ufw:
+    direction: "{{ item }}"
+    default: deny
+  loop: [incoming, routed]
+
+- name: Allow SSH
+  community.general.ufw:
+    rule: allow
+    port: "{{ ansible_port | string }}"
+    proto: tcp
+
+# Nothing else is opened: the site is reached through Cloudflare Tunnel, which dials out.
+- name: Let pods reach the node
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+  loop: ["{{ k3s_pod_cidr }}", "{{ k3s_service_cidr }}"]
+
+- name: Let pods reach each other and the internet
+  community.general.ufw:
+    rule: allow
+    route: true
+    from_ip: "{{ k3s_pod_cidr }}"
+
+- name: Turn the firewall on
+  community.general.ufw:
+    state: enabled
+
+# The default jail bans port 22 only, which does nothing when sshd listens elsewhere.
+- name: Ban repeated SSH failures on the real port
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/abtal.local
+    content: |
+      [sshd]
+      enabled = true
+      port = {{ ansible_port }}
+      maxretry = 5
+      bantime = 1h
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: Install security updates every day
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: Reboot at night when an update needs it
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52abtal
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "01:30";
+    mode: "0644"

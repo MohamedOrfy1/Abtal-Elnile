@@ -1,0 +1,4 @@
+# The server's address stays out of Git: visitors must only ever see Cloudflare's.
+inventory.yml
+.collections/
+.ansible/

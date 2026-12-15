@@ -7,6 +7,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 set dotenv-load
 
 app := "app"
+ansible := "uvx --from ansible-core==2.22.1"
 # --all-packages everywhere: plug-ins are workspace members, not dependencies of the core, so
 # adding a sport is a new folder under app/plugins/ and no core change (ADR-001).
 
@@ -148,7 +149,7 @@ manifests:
     crds='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
     for dir in deploy/bootstrap deploy/platform deploy/secrets deploy/app/overlays/prod; do
         echo "== $dir"
-        kubectl kustomize "$dir" | kubeconform -strict -summary -kubernetes-version 1.34.0 \
+        kubectl kustomize "$dir" | kubeconform -strict -summary -kubernetes-version 1.36.7 \
             -schema-location default -schema-location "$crds"
     done
     work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -156,6 +157,17 @@ manifests:
     sed 's/=$/=ci-test-value/' deploy/secrets/prod.env.example > "$work/secrets/prod.env"
     SEAL_CMD=cat bash "$work/secrets/seal.sh" >/dev/null
     test "$(kubectl kustomize "$work/secrets" | grep -c '^kind: Secret')" -eq 9 && echo "seal.sh writes 9 secrets"
+
+# Run a server playbook, e.g. `just server k3s` or `just server hardening --check --diff`
+server playbook *args: _ansible-collections
+    cd infra/ansible && {{ansible}} ansible-playbook {{playbook}}.yml {{args}}
+
+# Lint the server playbooks (syntax included)
+server-lint: _ansible-collections
+    cd infra/ansible && uvx --from ansible-lint==26.11.1 --with ansible-core==2.22.1 ansible-lint --offline --profile production
+
+_ansible-collections:
+    cd infra/ansible && {{ansible}} ansible-galaxy collection install -r requirements.yml >/dev/null
 
 # End-to-end tests against the local stack, started if needed (extra args go to pytest)
 e2e *args: up

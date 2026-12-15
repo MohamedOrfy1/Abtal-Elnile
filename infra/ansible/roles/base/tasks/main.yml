@@ -1,0 +1,80 @@
+---
+- name: Set the hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Resolve the hostname locally
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ inventory_hostname }}"
+
+- name: Install packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, fail2ban, jq, ufw, unattended-upgrades]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the administrator
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    password: "!"  # no password: the SSH key is the only way in
+
+- name: Allow the administrator's SSH key, and no other
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    key: "{{ lookup('ansible.builtin.file', admin_public_key_file | expanduser) }}"
+    path: /home/{{ admin_user }}/.ssh/authorized_keys  # explicit, so --check works before the user exists
+    exclusive: true
+
+- name: Let the administrator use sudo without a password
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-{{ admin_user }}
+    content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Keep swap off after a reboot
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\n]\S*\s+\S+\s+swap\s.*)$'
+    replace: '# \1'
+
+- name: Turn swap off now
+  ansible.builtin.command: swapoff --all
+  when: ansible_facts['swaptotal_mb'] > 0
+  changed_when: true
+
+- name: Create the journald settings folder
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Cap the system journal
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/abtal.conf
+    content: |
+      [Journal]
+      SystemMaxUse=500M
+    mode: "0644"
+  notify: Restart journald
+
+# The provider's template adds @weekly lines without a user, so cron ignores the whole file.
+- name: Repair /etc/crontab
+  ansible.builtin.replace:
+    path: /etc/crontab
+    regexp: '^@weekly (?!root )'
+    replace: '@weekly root '
+
+- name: List services
+  ansible.builtin.service_facts:
+
+- name: Stop services this server doesn't need
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [glances.service, ModemManager.service]
+  when: item in ansible_facts['services']

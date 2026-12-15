@@ -1,0 +1,80 @@
+---
+- name: Look for the deploy key and a saved Sealed Secrets key on this machine
+  ansible.builtin.stat:
+    path: "{{ item | expanduser }}"
+  loop: ["{{ local_repo_deploy_key }}", "{{ local_sealed_secrets_key }}"]
+  register: argocd_local_files
+  delegate_to: localhost
+  become: false
+
+- name: Require the deploy key
+  ansible.builtin.assert:
+    that: argocd_local_files.results[0].stat.exists
+    fail_msg: "Create {{ local_repo_deploy_key }} first (infra/ansible/README.md)."
+
+- name: Install Argo CD through k3s's Helm controller
+  ansible.builtin.template:
+    src: argocd.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/argocd.yaml
+    mode: "0600"
+
+- name: Wait for Argo CD
+  ansible.builtin.command: k3s kubectl -n argocd rollout status {{ item }} --timeout=30s
+  loop: [deployment/argocd-server, deployment/argocd-repo-server, statefulset/argocd-application-controller]
+  register: argocd_rollout
+  until: argocd_rollout.rc == 0
+  retries: 20
+  delay: 10
+  changed_when: false
+
+- name: Give Argo CD read access to the repository
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ lookup('ansible.builtin.template', 'repository.yaml.j2') }}"
+  register: argocd_repository
+  changed_when: "'unchanged' not in argocd_repository.stdout"
+  no_log: true
+
+# When moving host: the controller must find the old key, or it can't open what Git holds.
+- name: Restore the Sealed Secrets key
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', local_sealed_secrets_key | expanduser) }}"
+  register: argocd_restored
+  changed_when: "'unchanged' not in argocd_restored.stdout"
+  no_log: true
+  when: argocd_local_files.results[1].stat.exists
+
+- name: Create the app of apps
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../deploy/bootstrap/root.yaml') }}"
+  register: argocd_root
+  changed_when: "'unchanged' not in argocd_root.stdout"
+
+- name: Save a new Sealed Secrets key on this machine
+  when: not argocd_local_files.results[1].stat.exists
+  block:
+    - name: Wait for Sealed Secrets to create its key
+      ansible.builtin.command: >-
+        k3s kubectl -n kube-system get secret -o yaml
+        -l sealedsecrets.bitnami.com/sealed-secrets-key=active
+      register: argocd_sealed_key
+      until: "'tls.key' in argocd_sealed_key.stdout"
+      retries: 30
+      delay: 10
+      changed_when: false
+      no_log: true
+
+    - name: Write the key
+      ansible.builtin.copy:
+        content: "{{ argocd_sealed_key.stdout }}\n"
+        dest: "{{ local_sealed_secrets_key }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Remind the administrator
+      ansible.builtin.debug:
+        msg: "Copy {{ local_sealed_secrets_key }} to the password manager: it can't be rebuilt from Git."
