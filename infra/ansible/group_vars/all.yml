@@ -1,0 +1,19 @@
+# The administrator: the only account that may sign in over SSH, with this key.
+admin_user: ops
+admin_public_key_file: ~/.ssh/id_ed25519.pub
+
+# k3s, pinned. The installer is checked against this hash and then checks the binary's itself.
+k3s_version: v1.36.7+k3s1
+k3s_installer_sha256: 46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
+k3s_pod_cidr: 10.42.0.0/16  # Traefik trusts forwarded headers from here (deploy/platform)
+k3s_service_cidr: 10.43.0.0/16
+
+argocd_chart_version: 10.20.12
+argocd_repo_url: git@github.com:MohamedOrfy1/Abtal-Elnile.git
+
+# Files on the administrator's machine, outside the repository.
+local_dir: ~/.abtal
+local_kubeconfig: "{{ local_dir }}/kubeconfig.yaml"
+local_repo_deploy_key: "{{ local_dir }}/argocd-deploy-key"
+local_sealed_secrets_key: "{{ local_dir }}/sealed-secrets-key.yaml"
+local_api_port: 16443  # the SSH tunnel's end on this machine (README)

@@ -1,6 +1,6 @@
 # deploy/
 
-What Argo CD applies to the production cluster (ADR-008, ADR-013). Everything here is plain
+What Argo CD applies to the production cluster (ADR-008, ADR-014). Everything here is plain
 Kubernetes YAML rendered by Kustomize, plus pinned Helm charts for third-party operators; CI renders
 and validates all of it (`just manifests`).
 
@@ -22,10 +22,9 @@ Versions match `compose.yaml`, so production runs what the tests ran against. Th
    `platform/keycloak/keycloak.yaml` (Ingress host), and `app/overlays/prod/kustomization.yaml`
    (`ABTAL_PUBLIC_URL`, `ABTAL_OIDC_ISSUER`, the Ingress host). Set `ABTAL_ADAPTER_CONTACT` there
    too, or the adapters exit 3 without fetching.
-2. **Argo CD can read this repository.** It is private: create a read-only deploy key
-   (GitHub: Settings → Deploy keys) and give it to Argo CD as a repository secret when
-   bootstrapping (`argocd-bootstrap.yml` does this from a key file on your machine; the key never
-   goes in Git).
+2. **Argo CD can read this repository.** It is private: `argocd-bootstrap.yml` gives Argo CD a read-only deploy key
+   from your machine (`infra/ansible/README.md`). Deploy keys work over SSH only, so the
+   Applications use the `git@github.com:` address.
 3. **Secrets.** Once the cluster runs Sealed Secrets:
    ```sh
    kubeseal --fetch-cert --controller-namespace kube-system --controller-name sealed-secrets-controller > deploy/secrets/cert.pem

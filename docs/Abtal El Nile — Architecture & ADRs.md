@@ -18,7 +18,7 @@ Public pages and the API read only the read models, so they stay fast and keep w
 
 ## ADR index
 
-Thirteen ADRs. The production host has moved twice, each time by a new ADR, and everything else in ADR-008 stands: the home laptop became unavailable (ADR-012, Oracle Cloud), then Oracle's sign-up needed a credit card the developer doesn't have, so production starts on Azure for Students credit on a host-portable setup (ADR-013).
+Fourteen ADRs. The production host has moved three times, each time by a new ADR, and everything else in ADR-008 stands: the home laptop became unavailable (ADR-012, Oracle Cloud), then Oracle's sign-up needed a credit card the developer doesn't have, so ADR-013 made the setup host-portable, starting on Azure for Students credit. Before anything ran there, a VPS that can be paid for from Egypt replaced Azure as the first host (ADR-014).
 
 | ADR | Decision | Status |
 | --- | --- | --- |
@@ -34,7 +34,8 @@ Thirteen ADRs. The production host has moved twice, each time by a new ADR, and 
 | ADR-010 | Curator sign-in through Keycloak (OIDC, roles, MFA) | Accepted |
 | ADR-011 | OpenTelemetry for traces, metrics and logs, sent to Grafana Cloud's free tier | Accepted |
 | ADR-012 | Production on an Oracle Cloud Always Free Arm VM (4 OCPUs, 24 GB) in place of the laptop; images built for arm64 and amd64 | Superseded by ADR-013 (host); multi-arch images stand |
-| ADR-013 | A host-portable single VM, starting on Azure for Students credit; moving host is the disaster-recovery procedure | Accepted |
+| ADR-013 | A host-portable single VM, starting on Azure for Students credit; moving host is the disaster-recovery procedure | Accepted; first host superseded by ADR-014 |
+| ADR-014 | The first host is a monthly VPS from EngHosting, rented by hand and set up by the same Ansible | Accepted |
 
 ## Application ADRs
 
@@ -237,7 +238,7 @@ Memory budget (estimates, to be measured in week 4):
 
 ### ADR-013: A host-portable single VM, starting on Azure for Students
 
-**Status.** Accepted, December 2026. Supersedes ADR-012's choice of host; ADR-012's multi-arch images and ADR-008's platform (single-node k3s, Traefik, Cloudflare Tunnel, Ansible and Terraform, Argo CD, images from CI) stand.
+**Status.** Accepted, December 2026. Its first host (Azure) is superseded by ADR-014; host portability, offsite backups and the move procedure stand. Supersedes ADR-012's choice of host; ADR-012's multi-arch images and ADR-008's platform (single-node k3s, Traefik, Cloudflare Tunnel, Ansible and Terraform, Argo CD, images from CI) stand.
 
 **Context.** Oracle Cloud's sign-up asks for a credit card for verification, and the developer has only an Egyptian debit card. The GitHub Student Developer Pack offers Azure for Students: free services and $100 of credit, with no credit card required. That credit pays for a VM big enough for the stack for about two months, not a year. So the first host is temporary by design, and the real decision is to make changing host cheap.
 
@@ -262,3 +263,30 @@ Memory budget (estimates, to be measured in week 4):
 - The first host lasts about two months; the next is expected to be a paid VPS through PayPal or Oracle if the card works. Each move is a rehearsal of the recovery runbook, which the project wanted to show anyway.
 - Two Terraform host modules may exist over time; only the active one is applied.
 - When an Azure for Students credit runs out, the subscription is disabled rather than billed: the cost risk is losing the VM, which the offsite backups cover.
+
+### ADR-014: The first host is a monthly VPS from EngHosting
+
+**Status.** Accepted, December 2026. Supersedes ADR-013's choice of first host. The rest of ADR-013 stands: a host-portable VM, backups at another provider, and moving host as the disaster-recovery procedure.
+
+**Context.** Azure's credit would have paid for about two months. Hetzner's sign-up offered only a credit card, which the developer doesn't have. Egyptian providers accept local payment, month by month. The server was measured on delivery: Ubuntu 24.04 on KVM, 4 vCPUs (AMD EPYC, x86-64), 7.6 GB of RAM and a 280 GB disk. Its address belongs to Hetzner, whose network it appears to run in, so the provider resells capacity abroad.
+
+**Decision.**
+
+- **Production runs on this VPS**, paid monthly, with the platform unchanged: single-node k3s, Traefik, Cloudflare Tunnel, Argo CD.
+- **The host is rented by hand.** The provider has no API we use, so there is no Terraform host module for it. Ansible starts from a fresh Ubuntu server and an SSH key. Terraform still owns Cloudflare, the backup bucket and Grafana Cloud.
+- **The server accepts SSH and nothing else.** The provider offers no cloud firewall by default, so UFW on the server is the only one. k3s's servicelb is disabled, because the ports it publishes skip UFW and would let visitors go around Cloudflare. The Kubernetes API is reached through an SSH tunnel.
+- **SSH stays open to any address**, unlike ADR-013's plan, because the developer's home address changes. In exchange only one non-root account may sign in, with a key, and fail2ban bans repeated failures.
+- **The server's address stays out of Git**, so the origin isn't published next to the domain.
+
+**Alternatives considered.**
+
+- Azure for Students (ADR-013): free, but gone in about two months and followed by a forced move.
+- Oracle Cloud or Hetzner directly: blocked by the card check.
+- Vercel or a similar platform: no place for workers, RabbitMQ, Keycloak or CronJobs.
+
+**Consequences.**
+
+- A monthly cost replaces the credit deadline, so the Azure budget alert goes away and a missed payment becomes the risk to watch.
+- A small reseller is less proven than a large cloud: the offsite backups and the rehearsed move matter more, and must work before real data is published.
+- Memory is the tightest limit: 7.6 GB, with swap off. Requests stay measured.
+- The distance to Egypt adds delay to pages Cloudflare hasn't cached.

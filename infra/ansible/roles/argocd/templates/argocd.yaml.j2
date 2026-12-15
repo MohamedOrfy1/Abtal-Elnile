@@ -1,0 +1,18 @@
+# Managed by Ansible. k3s's Helm controller installs and upgrades the chart from this file.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+spec:
+  repo: https://argoproj.github.io/argo-helm
+  chart: argo-cd
+  version: {{ argocd_chart_version }}
+  targetNamespace: argocd
+  valuesContent: |
+    {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../deploy/bootstrap/argocd-values.yaml') | indent(4) }}

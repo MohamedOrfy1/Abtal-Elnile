@@ -1,0 +1,6 @@
+---
+- name: Single-node k3s
+  hosts: all
+  become: true
+  roles:
+    - k3s
