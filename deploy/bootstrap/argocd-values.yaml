@@ -1,0 +1,27 @@
+# Values for the argo-cd Helm chart (10.20.12), installed once by
+# `ansible-playbook argocd-bootstrap.yml`. Minimal for one small node (about 500 Mi in all).
+dex:
+  enabled: false        # no SSO into Argo CD itself; the admin uses `argocd login` over a tunnel
+notifications:
+  enabled: false        # alerts come from Grafana Cloud (ADR-011)
+applicationSet:
+  replicas: 0
+configs:
+  params:
+    server.insecure: true   # never exposed publicly; reached with `kubectl port-forward`
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+server:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+redis:
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 64Mi }

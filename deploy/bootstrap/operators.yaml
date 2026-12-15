@@ -1,0 +1,126 @@
+# Third-party operators and agents, from their official Helm charts, pinned.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sealed-secrets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: default
+  source:
+    repoURL: https://bitnami-labs.github.io/sealed-secrets
+    chart: sealed-secrets
+    targetRevision: 2.22.0
+    helm:
+      valuesObject:
+        fullnameOverride: sealed-secrets-controller  # the name kubeseal looks for by default
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+          limits: { memory: 128Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudnative-pg
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: default
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    targetRevision: 0.30.0  # operator 1.31.0
+    helm:
+      valuesObject:
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+          limits: { memory: 192Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true  # its CRDs are too large for client-side apply
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-collector
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.184.3
+    helm:
+      valuesObject:
+        mode: deployment
+        fullnameOverride: otel-collector  # the app sends to otel-collector.observability:4318
+        image:
+          repository: otel/opentelemetry-collector-contrib
+        resources:
+          requests: { cpu: 100m, memory: 192Mi }
+          limits: { memory: 256Mi }
+        # Grafana Cloud's OTLP gateway (ADR-011); endpoint and credentials come from the sealed
+        # secret observability/grafana-cloud.
+        extraEnvsFrom:
+          - secretRef:
+              name: grafana-cloud
+        config:
+          extensions:
+            basicauth/grafana:
+              client_auth:
+                username: ${env:GRAFANA_CLOUD_INSTANCE_ID}
+                password: ${env:GRAFANA_CLOUD_TOKEN}
+          receivers:
+            otlp:
+              protocols:
+                http:
+                  endpoint: ${env:MY_POD_IP}:4318
+                grpc:
+                  endpoint: ${env:MY_POD_IP}:4317
+          processors:
+            batch: {}
+            memory_limiter:
+              check_interval: 5s
+              limit_percentage: 80
+              spike_limit_percentage: 25
+          exporters:
+            otlphttp/grafana:
+              endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
+              auth:
+                authenticator: basicauth/grafana
+          service:
+            extensions: [health_check, basicauth/grafana]
+            pipelines:
+              traces:
+                receivers: [otlp]
+                processors: [memory_limiter, batch]
+                exporters: [otlphttp/grafana]
+              metrics:
+                receivers: [otlp]
+                processors: [memory_limiter, batch]
+                exporters: [otlphttp/grafana]
+              logs:
+                receivers: [otlp]
+                processors: [memory_limiter, batch]
+                exporters: [otlphttp/grafana]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true

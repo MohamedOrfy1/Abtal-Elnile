@@ -141,6 +141,22 @@ image-check tag="abtal:dev": (image tag) up
     status=0; docker run --rm {{tag}} adapter wikipedia_squash >/dev/null 2>&1 || status=$?
     test "$status" -eq 3 && echo "adapter without a contact exits 3 (nothing fetched)"
 
+# Validate every deploy/ kustomization (kubeconform + CRD schemas) and dry-run seal.sh
+manifests:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    crds='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{"{{"}}.Group{{"}}"}}/{{"{{"}}.ResourceKind{{"}}"}}_{{"{{"}}.ResourceAPIVersion{{"}}"}}.json'
+    for dir in deploy/bootstrap deploy/platform deploy/secrets deploy/app/overlays/prod; do
+        echo "== $dir"
+        kubectl kustomize "$dir" | kubeconform -strict -summary -kubernetes-version 1.34.0 \
+            -schema-location default -schema-location "$crds"
+    done
+    work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+    cp -R deploy/secrets "$work/secrets"
+    sed 's/=$/=ci-test-value/' deploy/secrets/prod.env.example > "$work/secrets/prod.env"
+    SEAL_CMD=cat bash "$work/secrets/seal.sh" >/dev/null
+    test "$(kubectl kustomize "$work/secrets" | grep -c '^kind: Secret')" -eq 9 && echo "seal.sh writes 9 secrets"
+
 # End-to-end tests against the local stack, started if needed (extra args go to pytest)
 e2e *args: up
     uv run --directory {{app}} --all-packages pytest tests/e2e -m e2e --no-cov {{args}}
