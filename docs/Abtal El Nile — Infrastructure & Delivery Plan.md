@@ -81,7 +81,7 @@ Requests reserve memory; limits cap it. The requests add up to about 4.7 GB with
 | `abtal` | worker | Deployment | 1 | 100m, 192 Mi | 384 Mi |
 | `abtal` | relay | Deployment (one active, via a Postgres advisory lock) | 1 | 50m, 96 Mi | 192 Mi |
 | `abtal` | adapter-{source} | CronJob, `concurrencyPolicy: Forbid` | 0–1 | 200m, 256 Mi | 512 Mi |
-| `abtal` | migrate | Job, Argo CD PreSync hook | 0–1 | 100m, 128 Mi | 256 Mi |
+| `abtal` | migrate | Job, Argo CD Sync hook before the pods (wave -1) | 0–1 | 100m, 128 Mi | 256 Mi |
 | `data` | postgres (CloudNativePG) | Cluster, 1 instance; databases `abtal` and `keycloak` | 1 | 500m, 1 Gi | 1.5 Gi |
 | `data` | rabbitmq | StatefulSet | 1 | 200m, 384 Mi | 512 Mi |
 | `data` | redis | Deployment | 1 | 50m, 128 Mi | 192 Mi |
