@@ -598,6 +598,52 @@ async def test_create_athletes_then_approve_all_from_the_queue(
     assert "بلا لاعب مؤكد" in approved.text
 
 
+UNSOURCED_CSV = (
+    b"source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
+    b"athlete_name_en,athlete_external_id,placement_round\n"
+    b"u1,https://egsquash.example/open,Open 1,2026-10-01,singles,senior_men,1,Youssef Ibrahim,,W\n"
+    b"u2,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,2,Youssef Ibrahim,,F\n"
+    b"u3,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,3,Salah,,SF\n"
+)
+
+
+async def test_create_athletes_from_names_in_the_console(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    as_(client, "curator")
+    response = client.post(
+        "/console/batches",
+        data={"sport": "squash", "csrf_token": csrf(client)},
+        files={"file": ("open.csv", UNSOURCED_CSV, "text/csv")},
+    )
+    batch_id = UUID(response.headers["location"].rsplit("/", 1)[1])
+    async with unit_of_work(db) as uow:
+        await curation.stage_batch(uow, plugins, batch_id)
+
+    queue = client.get("/console/queue")
+    assert "/console/bulk/names" in queue.text
+
+    page = client.get("/console/bulk/names?sport=squash")
+    assert page.status_code == 200, page.text
+    assert "إنشاء اللاعبين من الأسماء" in page.text
+    assert "Youssef Ibrahim" in page.text
+    assert "the name is one word" in page.text
+    boxes = re.findall(r'name="keys" value="([0-9a-f]+)"(?: [^>]*)?>', page.text)
+    assert len(boxes) == 1  # Salah can't be chosen
+    assert " checked" not in page.text.split('name="keys"')[1].split(">")[0]  # nothing preselected
+    preselected = client.get("/console/bulk/names?sport=squash&all=1")
+    assert " checked>" in preselected.text
+
+    nothing = post(client, "/console/bulk/names", htmx=False, sport="squash")
+    assert nothing.status_code == 422
+    assert "لم تختر أي اسم." in nothing.text
+
+    created = post(client, "/console/bulk/names", htmx=False, sport="squash", keys=boxes)
+    assert created.status_code == 200, created.text
+    assert "أُنشئ 1 لاعبًا وطوبقت 2 نتيجة." in created.text
+    assert "Youssef Ibrahim" not in created.text.split("<tbody>")[-1]
+
+
 async def test_a_curator_cannot_approve_all(client: TestClient) -> None:
     as_(client, "curator")
 

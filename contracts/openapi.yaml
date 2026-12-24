@@ -1113,6 +1113,76 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - keycloak: []
+  /curation/v1/name-athletes:
+    get:
+      tags:
+      - curation
+      summary: Pending rows without a source ID, grouped by the name as written, largest first
+      operationId: list_name_athletes_curation_v1_name_athletes_get
+      security:
+      - keycloak: []
+      parameters:
+      - name: batch
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Batch
+      - name: sport
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NameAthleteOut'
+                title: Response List Name Athletes Curation V1 Name Athletes Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /curation/v1/name-athletes/matches:
+    post:
+      tags:
+      - curation
+      summary: Create one athlete for each chosen name group and match its rows (curators decide; names
+        never match on their own); each group in its own transaction
+      operationId: match_name_athletes_curation_v1_name_athletes_matches_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NameMatchIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NameMatchOut'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - keycloak: []
   /curation/v1/approvals:
     post:
       tags:
@@ -2473,6 +2543,116 @@ components:
       - results_moved
       - staged_results_moved
       title: MergeOut
+    NameAthleteOut:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: Choose the group by this key; it stays while its rows do
+        sport:
+          type: string
+          title: Sport
+        name_en:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name En
+        name_ar:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name Ar
+        rows:
+          type: integer
+          title: Rows
+        competitions:
+          type: integer
+          title: Competitions
+        first_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: First Date
+        last_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Last Date
+        gender:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Gender
+          description: From the rows' categories; null when they disagree
+        blocked:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Blocked
+          description: Why it can't be created in bulk; null when it can
+      type: object
+      required:
+      - key
+      - sport
+      - name_en
+      - name_ar
+      - rows
+      - competitions
+      - first_date
+      - last_date
+      - gender
+      - blocked
+      title: NameAthleteOut
+    NameMatchIn:
+      properties:
+        batch:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Batch
+        sport:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sport
+          examples:
+          - squash
+        keys:
+          items:
+            type: string
+          type: array
+          maxItems: 500
+          minItems: 1
+          title: Keys
+      additionalProperties: false
+      type: object
+      required:
+      - keys
+      title: NameMatchIn
+      description: The name groups the curator decided are one person each, within the scope.
+    NameMatchOut:
+      properties:
+        athletes_created:
+          type: integer
+          title: Athletes Created
+        rows_matched:
+          type: integer
+          title: Rows Matched
+        skipped:
+          items:
+            $ref: '#/components/schemas/SkippedName'
+          type: array
+          title: Skipped
+          description: Left for a person, with why
+      type: object
+      required:
+      - athletes_created
+      - rows_matched
+      - skipped
+      title: NameMatchOut
     Named:
       properties:
         name_ar:
@@ -2839,6 +3019,19 @@ components:
       - has_problems
       - no_athlete
       title: SkipReason
+    SkippedName:
+      properties:
+        name:
+          type: string
+          title: Name
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - name
+      - reason
+      title: SkippedName
     SkippedRowOut:
       properties:
         row_number:

@@ -414,6 +414,27 @@ async def unmatched_with_source(session: AsyncSession, filters: StagedFilter) ->
     return [_staged(row) for row in (await session.execute(query)).mappings()]
 
 
+async def unmatched_without_source(
+    session: AsyncSession, filters: StagedFilter
+) -> list[StagedResult]:
+    """Pending rows with neither a source ID nor an athlete, oldest first: what "create athletes
+    from names" groups by name."""
+    query = (
+        select(staged_result)
+        .where(
+            *_filtered(filters),
+            staged_result.c.athlete_external_id.is_(None),
+            staged_result.c.athlete_id.is_(None),
+            staged_result.c.review_status == ReviewStatus.PENDING.value,
+            staged_result.c.match_status.in_(
+                [MatchStatus.UNMATCHED.value, MatchStatus.SUGGESTED.value]
+            ),
+        )
+        .order_by(staged_result.c.id)
+    )
+    return [_staged(row) for row in (await session.execute(query)).mappings()]
+
+
 async def approval_candidates(session: AsyncSession, filters: StagedFilter) -> list[StagedResult]:
     """Pending and verified rows under the filters, oldest first: what "approve all" considers."""
     query = (

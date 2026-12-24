@@ -340,6 +340,45 @@ SOURCED = (
 )
 
 
+UNSOURCED = (
+    "source_ref,source_url,competition_name_en,event_date,discipline,category,rank,"
+    "athlete_name_en,athlete_external_id,placement_round\n"
+    "u1,https://egsquash.example/open,Open 1,2026-10-01,singles,senior_men,1,Youssef Ibrahim,,W\n"
+    "u2,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,2,Youssef Ibrahim,,F\n"
+    "u3,https://egsquash.example/open,Open 2,2026-10-08,singles,senior_men,3,Salah,,SF\n"
+)
+
+
+async def test_create_athletes_from_names_over_http(
+    client: TestClient, db: Database, plugins: PluginRegistry
+) -> None:
+    batch_id = upload(client, UNSOURCED.encode()).json()["id"]
+    async with unit_of_work(db) as uow:
+        await curation.stage_batch(uow, plugins, UUID(batch_id))
+
+    groups = client.get(f"/curation/v1/name-athletes?batch={batch_id}", headers=auth(CURATOR))
+    assert groups.status_code == 200, groups.text
+    found = {g["name_en"]: g for g in groups.json()}
+    assert (found["Youssef Ibrahim"]["rows"], found["Youssef Ibrahim"]["blocked"]) == (2, None)
+    assert "one word" in found["Salah"]["blocked"]
+
+    keys = [found["Youssef Ibrahim"]["key"], found["Salah"]["key"]]
+    matched = client.post(
+        "/curation/v1/name-athletes/matches",
+        json={"batch": batch_id, "keys": keys},
+        headers=auth(CURATOR),
+    )
+    nothing = client.post(
+        "/curation/v1/name-athletes/matches", json={"keys": []}, headers=auth(CURATOR)
+    )
+
+    assert matched.status_code == 200, matched.text
+    body = matched.json()
+    assert (body["athletes_created"], body["rows_matched"]) == (1, 2)
+    assert [s["name"] for s in body["skipped"]] == ["Salah"]
+    assert nothing.status_code == 422
+
+
 async def test_create_athletes_and_approve_all_over_http(
     client: TestClient, db: Database, plugins: PluginRegistry
 ) -> None:
