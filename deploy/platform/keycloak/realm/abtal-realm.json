@@ -39,13 +39,6 @@
         "curator",
         "editor"
       ]
-    },
-    {
-      "client": "abtal-dev",
-      "roles": [
-        "curator",
-        "editor"
-      ]
     }
   ],
   "clients": [

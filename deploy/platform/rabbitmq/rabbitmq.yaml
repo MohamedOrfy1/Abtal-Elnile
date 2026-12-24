@@ -25,13 +25,15 @@ spec:
     metadata:
       labels: { app: rabbitmq }
     spec:
-      hostname: rabbitmq  # the node name, and so the data directory, stays the same on restart
       containers:
         - name: rabbitmq
           image: rabbitmq:4.4.1-management-alpine
           env:
             - { name: RABBITMQ_DEFAULT_VHOST, value: abtal }
-            - { name: RABBITMQ_NODENAME, value: rabbit@rabbitmq }
+            # A fixed node name keeps the data directory across restarts. Not rabbit@rabbitmq as in
+            # compose: here "rabbitmq" resolves to the Service, which doesn't serve epmd, so the
+            # node can't find itself. The probes' CLI reads the same variable.
+            - { name: RABBITMQ_NODENAME, value: rabbit@localhost }
           envFrom:
             - secretRef: { name: rabbitmq }
           ports:
