@@ -44,6 +44,10 @@
       <span class="meta">{{ t("bulk.create_hint") }}</span>
     </div>
   </form>
+  <div class="actions spaced">
+    <a class="button secondary" href="/console/bulk/names{% if filters.sport_key or filters.batch_id %}?{% endif %}{% if filters.sport_key %}sport={{ filters.sport_key | urlencode }}{% endif %}{% if filters.sport_key and filters.batch_id %}&amp;{% endif %}{% if filters.batch_id %}batch={{ filters.batch_id }}{% endif %}">{{ t("bulk.by_name") }}</a>
+    <span class="meta">{{ t("bulk.by_name_hint") }}</span>
+  </div>
   {% if console.is_editor %}
   <form method="post" action="/console/bulk/approvals"
         hx-post="/console/bulk/approvals" hx-target="#queue" hx-swap="outerHTML">

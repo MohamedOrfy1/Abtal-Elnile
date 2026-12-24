@@ -147,6 +147,40 @@ MESSAGES: Final[Mapping[str, tuple[str, str]]] = {
     "bulk.skip.entered_by_you": ("أدخلتها بنفسك", "entered by you"),
     "bulk.skip.has_problems": ("بها مشكلات", "have problems"),
     "bulk.skip.no_athlete": ("بلا لاعب مؤكد", "no confirmed athlete"),
+    "bulk.by_name": ("إنشاء اللاعبين من الأسماء…", "Create athletes from names…"),
+    "bulk.by_name_hint": (
+        "للنتائج التي لا تحمل معرّف مصدر: تختار أنت الأسماء التي تخص لاعبًا واحدًا.",
+        "For results without a source ID: you choose which names are one athlete.",
+    ),
+    # create athletes from names
+    "names.title": ("إنشاء اللاعبين من الأسماء", "Create athletes from names"),
+    "names.intro": (
+        "نتائج بلا معرّف مصدر، مجمّعة حسب الرياضة والاسم كما ورد بالضبط. اختر فقط الأسماء التي "
+        "تخص لاعبًا واحدًا بلا شك: يُنشأ لكل اسم تختاره لاعب واحد وتُطابق معه كل نتائجه، "
+        "ويُسجَّل القرار باسمك. الاسم وحده لا يكفي للمطابقة دون قرارك.",
+        "Results without a source ID, grouped by sport and the name exactly as written. Choose "
+        "only names that are clearly one person: each name you choose gets one new athlete and "
+        "all of its results, and the decision is recorded as yours. A name alone never matches "
+        "without you.",
+    ),
+    "names.choose_all": ("اختيار كل ما يمكن إنشاؤه", "Choose every name that can be created"),
+    "names.choose_none": ("إلغاء الاختيار", "Clear the choice"),
+    "names.col.name": ("الاسم كما ورد", "Name as written"),
+    "names.col.gender": ("الفئة", "Gender"),
+    "names.col.results": ("النتائج", "Results"),
+    "names.col.competitions": ("البطولات", "Competitions"),
+    "names.col.dates": ("التواريخ", "Dates"),
+    "names.create": ("إنشاء لاعب لكل اسم مختار", "Create one athlete per chosen name"),
+    "names.none_chosen": ("لم تختر أي اسم.", "You didn't choose any name."),
+    "names.empty": (
+        "لا توجد نتائج معلّقة بلا معرّف مصدر.",
+        "No pending results without a source ID.",
+    ),
+    "names.created": (
+        "أُنشئ {created} لاعبًا وطوبقت {rows} نتيجة.",
+        "{created} athletes created and {rows} results matched.",
+    ),
+    "names.back": ("العودة إلى القائمة", "Back to the queue"),
     # one staged result
     "staged.title": ("مراجعة نتيجة", "Review a result"),
     "staged.back": ("العودة إلى القائمة", "Back to the queue"),
