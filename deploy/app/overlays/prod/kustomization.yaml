@@ -11,12 +11,12 @@ configMapGenerator:
   - name: abtal-config
     behavior: merge
     literals:
-      # The domain: set these (and the Ingress host below) before the first deploy.
+      # The domain (and the Ingress host below).
       - ABTAL_PUBLIC_URL=https://abtalelnile.dpdns.org
       - ABTAL_OIDC_ISSUER=https://auth.abtalelnile.dpdns.org/realms/abtal
-      # Who runs the adapters, for their User-Agent (an email or a page). Until it is set the
-      # adapter CronJobs exit 3 without fetching anything.
-      # - ABTAL_ADAPTER_CONTACT=https://abtalelnile.dpdns.org/about
+      # Who runs the adapters, for their User-Agent: sites ask automated clients how to reach
+      # whoever runs them. Without it the adapter CronJobs exit 3 without fetching anything.
+      - ABTAL_ADAPTER_CONTACT=https://github.com/MohamedOrfy1
 patches:
   - target: { kind: Ingress, name: api }
     patch: |-
