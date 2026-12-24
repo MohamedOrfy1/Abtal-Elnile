@@ -65,7 +65,7 @@ metadata:
   namespace: auth
 spec:
   rules:
-    - host: auth.abtal.example  # the real domain's auth. host (see keycloak/config.env)
+    - host: auth.abtalelnile.dpdns.org  # the real domain's auth. host (see keycloak/config.env)
       http:
         paths:
           - path: /

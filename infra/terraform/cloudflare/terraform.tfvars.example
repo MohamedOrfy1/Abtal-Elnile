@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars (git-ignored).
+account_id = "0123456789abcdef0123456789abcdef"
