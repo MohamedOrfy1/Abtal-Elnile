@@ -20,8 +20,8 @@ Versions match `compose.yaml`, so production runs what the tests ran against. Th
 
 1. **The domain** is `abtalelnile.dpdns.org`, with Keycloak at `auth.`. To change it, replace it in `platform/keycloak/config.env`,
    `platform/keycloak/keycloak.yaml` (Ingress host), and `app/overlays/prod/kustomization.yaml`
-   (`ABTAL_PUBLIC_URL`, `ABTAL_OIDC_ISSUER`, the Ingress host). Set `ABTAL_ADAPTER_CONTACT` there
-   too, or the adapters exit 3 without fetching.
+   (`ABTAL_PUBLIC_URL`, `ABTAL_OIDC_ISSUER`, the Ingress host). `ABTAL_ADAPTER_CONTACT` there is
+   the adapters' public contact; without it they exit 3 without fetching.
 2. **Argo CD can read this repository.** It is private: `argocd-bootstrap.yml` gives Argo CD a read-only deploy key
    from your machine (`infra/ansible/README.md`). Deploy keys work over SSH only, so the
    Applications use the `git@github.com:` address.
