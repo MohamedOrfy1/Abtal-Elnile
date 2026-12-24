@@ -162,6 +162,10 @@ manifests:
 server playbook *args: _ansible-collections
     cd infra/ansible && {{ansible}} ansible-playbook {{playbook}}.yml {{args}}
 
+# Run Terraform for Cloudflare with the token from ~/.abtal/cloudflare.env, e.g. `just tf plan`
+tf *args:
+    source ~/.abtal/cloudflare.env && cd infra/terraform/cloudflare && terraform {{args}}
+
 # Lint the server playbooks (syntax included)
 server-lint: _ansible-collections
     cd infra/ansible && uvx --from ansible-lint==26.11.1 --with ansible-core==2.22.1 ansible-lint --offline --profile production

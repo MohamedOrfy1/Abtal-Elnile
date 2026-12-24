@@ -18,7 +18,7 @@ Versions match `compose.yaml`, so production runs what the tests ran against. Th
 
 ## Before the first deploy
 
-1. **The domain.** Replace `abtal.example` in `platform/keycloak/config.env`,
+1. **The domain** is `abtalelnile.dpdns.org`, with Keycloak at `auth.`. To change it, replace it in `platform/keycloak/config.env`,
    `platform/keycloak/keycloak.yaml` (Ingress host), and `app/overlays/prod/kustomization.yaml`
    (`ABTAL_PUBLIC_URL`, `ABTAL_OIDC_ISSUER`, the Ingress host). Set `ABTAL_ADAPTER_CONTACT` there
    too, or the adapters exit 3 without fetching.

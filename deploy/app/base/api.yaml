@@ -89,7 +89,7 @@ metadata:
   name: api
 spec:
   rules:
-    - host: abtal.example  # the overlay sets the real domain
+    - host: abtalelnile.dpdns.org  # the overlay sets the real domain
       http:
         paths:
           - path: /
