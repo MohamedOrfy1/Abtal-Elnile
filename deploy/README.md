@@ -31,6 +31,10 @@ Versions match `compose.yaml`, so production runs what the tests ran against. Th
    cp deploy/secrets/prod.env.example deploy/secrets/prod.env   # fill it in; it is git-ignored
    deploy/secrets/seal.sh                                       # writes deploy/secrets/sealed/*
    ```
+   Without kubeseal installed, run it from its image:
+   ```sh
+   SEAL_CMD="docker run --rm -i -v $HOME/.abtal/cert.pem:/cert.pem:ro bitnami/sealed-secrets-kubeseal:0.41.2 --cert /cert.pem --format yaml" deploy/secrets/seal.sh
+   ```
    Commit `cert.pem` and `sealed/`; keep `prod.env` and the controller's private key (exported
    once, infrastructure plan) in the password manager. The image is pulled with `ghcr-pull`, a
    read-only `read:packages` token, sealed like the rest.

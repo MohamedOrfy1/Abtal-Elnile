@@ -140,7 +140,7 @@ jobs:
           echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum --check
           tar -xzf kubeconform.tar.gz kubeconform && sudo mv kubeconform /usr/local/bin/
       - run: just manifests
-      - run: shellcheck deploy/secrets/seal.sh
+      - run: shellcheck deploy/secrets/seal.sh deploy/secrets/set-value.sh
 
   ansible:
     name: Server playbooks (ansible-lint)
