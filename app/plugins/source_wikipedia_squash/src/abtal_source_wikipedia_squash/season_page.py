@@ -51,6 +51,7 @@ _REVISION = re.compile(r'"wgRevisionId":(\d+)')
 _REVISION_LINK = re.compile(r'about="[^"]*/revision/(\d+)"')  # Parsoid's page-level attribute
 _DAY_MONTH = re.compile(r"(\d{1,2})\s+([A-Za-z]{3,})\.?(?:\s+(\d{4}))?")
 _DRAW_LINE = re.compile(r"^(men|women)\s*:\s*(.*)$", re.IGNORECASE)  # "Men: Challenger 15"
+_NAMED_DRAW = re.compile(r"^(men|women)['’]s\b", re.IGNORECASE)  # "Women's Paraguay Open"
 _CHALLENGER = re.compile(r"\bchallenger(?:\s+tour)?\s*(\d{1,2})\b", re.IGNORECASE)
 # Named tiers, most specific first. The labels changed over the seasons: "World Tour Platinum"
 # (2022-24), "World Events – Diamond" (from 2024-25), "World Tour Finals" then "PSA Squash Tour
@@ -110,7 +111,9 @@ def _draw(
     name, ref, city, country = _tournament(tournament.node)
     if category is None or end is None or name is None:
         return  # an empty or unusual row: nothing a curator could check
-    tier = _tiers(tournament.node).get(category)
+    labelled = category
+    category = _named_category(name) or category
+    tier = _tiers(tournament.node).get(labelled)
     payload_extra = {"tier": tier} if tier else {}
     event = EventIn(
         competition_name_en=name,
@@ -201,6 +204,16 @@ def _category(tournament: _Cell) -> str | None:
         if (label := _text(b).lower()) in CATEGORIES
     ]
     return labels[tournament.offset] if tournament.offset < len(labels) else None
+
+
+def _named_category(name: str) -> str | None:
+    """The draw a tournament's own name gives, when it starts "Men's" or "Women's".
+
+    It wins over the draw label: editors copy rows, and the page has held a "Men's Mozart Open"
+    labelled "Women: Challenger 6" and a "Women's Paraguay Open" labelled "Men: Challenger 5".
+    """
+    found = _NAMED_DRAW.match(name)
+    return CATEGORIES[found.group(1).lower()] if found else None
 
 
 def _tiers(cell: LexborNode) -> dict[str, str]:
