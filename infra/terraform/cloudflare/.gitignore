@@ -1,0 +1,5 @@
+# Local state holds the tunnel token: never commit it (see versions.tf).
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
