@@ -11,6 +11,7 @@ only editors verify, reject and publish (CLAUDE.md invariants). Plain data and r
 """
 
 import csv
+import hashlib
 import io
 import re
 from collections.abc import Mapping, Sequence
@@ -780,6 +781,32 @@ class SourceGroup:
     rows: int
     unmatched: int
     athlete_id: UUID | None
+
+
+@dataclass(frozen=True)
+class NameGroup:
+    """Pending rows without a source ID that carry one name as written, in one sport: what
+    "create athletes from names" offers a curator. Only a curator decides that such a group is one
+    person (domain model, "Athlete matching"); ``blocked`` says why the group can't be created in
+    bulk, when it can't."""
+
+    key: str  # name_group_key(...): stable while the rows are, safe in a form
+    sport_key: str
+    name_en: str | None
+    name_ar: str | None
+    rows: int
+    competitions: int
+    first_date: date | None
+    last_date: date | None
+    gender: str | None  # from the rows' categories; None when they don't agree
+    blocked: str | None = None
+
+
+def name_group_key(sport_key: str, name_en: str | None, name_ar: str | None) -> str:
+    """Which name group a row belongs to: the sport and the names exactly as the source wrote
+    them, as a short digest."""
+    written = "\x1f".join((sport_key, name_en or "", name_ar or ""))
+    return hashlib.sha256(written.encode()).hexdigest()[:16]
 
 
 class SkipReason(StrEnum):

@@ -200,6 +200,130 @@ async def test_creating_athletes_needs_the_curator_role(
         await curation.create_athletes_from_source_ids(db, plugins, StagedFilter(), NOBODY)
 
 
+# ---------------------------------------------------------------- create athletes from names
+
+
+async def name_groups(db: Database, plugins: PluginRegistry) -> dict[str, curation.NameGroup]:
+    found = await curation.name_groups(db, plugins, StagedFilter(), CURATOR)
+    return {g.name_en or "": g for g in found}
+
+
+async def test_rows_without_a_source_id_are_grouped_by_the_name_as_written(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    await imported(
+        db,
+        plugins,
+        row("y1", "Youssef Ibrahim", "", day=1),
+        row("y2", "Youssef Ibrahim", "", day=9),
+        row("h1", "Hana Ismail", "", category="senior_women"),
+        row("s1", "Salah", ""),  # one word: left for a person
+        row("a1", "Mostafa Asal", "enwiki:Mostafa_Asal"),  # has a source ID: not offered here
+    )
+
+    groups = await name_groups(db, plugins)
+
+    assert set(groups) == {"Youssef Ibrahim", "Hana Ismail", "Salah"}
+    youssef = groups["Youssef Ibrahim"]
+    assert (youssef.rows, youssef.competitions, youssef.gender, youssef.blocked) == (
+        2,
+        2,
+        "m",
+        None,
+    )
+    assert (youssef.first_date, youssef.last_date) == (date(2026, 10, 1), date(2026, 10, 9))
+    assert groups["Hana Ismail"].gender == "f"
+    assert "one word" in (groups["Salah"].blocked or "")
+    assert next(iter(groups)) == "Youssef Ibrahim"  # the largest group first
+
+
+async def test_a_chosen_name_gets_one_athlete_and_all_its_rows(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    await imported(
+        db,
+        plugins,
+        row("y1", "Youssef Ibrahim", "", day=1),
+        row("y2", "Youssef Ibrahim", "", day=2),
+        row("h1", "Hana Ismail", "", category="senior_women"),
+    )
+    youssef = (await name_groups(db, plugins))["Youssef Ibrahim"]
+
+    outcome = await curation.create_athletes_from_names(
+        db, plugins, StagedFilter(), [youssef.key], CURATOR
+    )
+
+    rows = await by_ref(db)
+    assert (outcome.athletes_created, outcome.rows_matched, outcome.skipped) == (1, 2, ())
+    athlete_id = rows["y1"].athlete_id
+    assert athlete_id is not None
+    assert rows["y2"].athlete_id == athlete_id
+    assert (rows["y1"].match_status, rows["y2"].match_status) == (
+        MatchStatus.NEW,
+        MatchStatus.CONFIRMED,
+    )
+    assert rows["h1"].athlete_id is None  # not chosen: still waiting
+    async with unit_of_work(db) as uow:
+        created = await athletes.get_athlete(uow, athlete_id)
+        [first] = await curation_repo.audit_entries(uow.session, "staged_result", rows["y1"].id)
+        [second] = await curation_repo.audit_entries(uow.session, "staged_result", rows["y2"].id)
+    assert (created.names.given_en, created.names.family_en) == ("Youssef", "Ibrahim")
+    assert created.gender is athletes.AthleteGender.MEN
+    assert (first["action"], second["action"]) == (
+        "staged_result.matched",
+        "staged_result.matched_by_name",
+    )
+    assert first["actor"]["id"] == second["actor"]["id"] == CURATOR.subject
+
+
+async def test_a_name_that_now_looks_like_an_athlete_is_left_for_a_person(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    await imported(db, plugins, row("n1", "Nour Samy", "", category="senior_women"))
+    key = (await name_groups(db, plugins))["Nour Samy"].key
+    # Someone registers her after the row was staged, so the row itself still says unmatched.
+    new = athletes.NewAthlete(
+        athletes.AthleteNames(given_en="Nour", family_en="Samy"), athletes.AthleteGender.WOMEN
+    )
+    async with unit_of_work(db) as uow:
+        await athletes.register_athlete(uow, new, Actor.system("test"))
+
+    groups = await name_groups(db, plugins)
+    outcome = await curation.create_athletes_from_names(db, plugins, StagedFilter(), [key], CURATOR)
+
+    assert "already on the platform" in (groups["Nour Samy"].blocked or "")
+    assert outcome.athletes_created == 0
+    [(name, reason)] = outcome.skipped
+    assert (name, "already on the platform" in reason) == ("Nour Samy", True)
+    assert (await by_ref(db))["n1"].athlete_id is None
+
+
+async def test_choosing_a_name_twice_creates_one_athlete(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    await imported(db, plugins, row("y1", "Youssef Ibrahim", ""))
+    key = (await name_groups(db, plugins))["Youssef Ibrahim"].key
+
+    first = await curation.create_athletes_from_names(
+        db, plugins, StagedFilter(), [key, key], CURATOR
+    )
+    again = await curation.create_athletes_from_names(db, plugins, StagedFilter(), [key], CURATOR)
+
+    assert first.athletes_created == 1
+    assert again.athletes_created == 0
+    assert again.skipped == ((key, "no results wait under this name any more"),)
+    assert await name_groups(db, plugins) == {}
+
+
+async def test_creating_athletes_from_names_needs_the_curator_role(
+    db: Database, plugins: PluginRegistry, catalog: None
+) -> None:
+    with pytest.raises(NotAllowedError):
+        await curation.name_groups(db, plugins, StagedFilter(), NOBODY)
+    with pytest.raises(NotAllowedError):
+        await curation.create_athletes_from_names(db, plugins, StagedFilter(), ["x"], NOBODY)
+
+
 # ---------------------------------------------------------------- approve all
 
 

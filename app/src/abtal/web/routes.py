@@ -397,6 +397,73 @@ async def approve_all(
     return await _queue(console, filters, None, approved=outcome)
 
 
+@router.get("/bulk/names")
+async def name_groups_page(
+    *,
+    console: CurrentConsole,
+    sport: Annotated[str | None, Query()] = None,
+    batch: Annotated[str | None, Query()] = None,
+    all: Annotated[str | None, Query()] = None,
+) -> HTMLResponse:
+    filters = _filters(None, None, sport, _uuid(batch))
+    return await _name_groups(console, filters, choose_all=bool(all))
+
+
+@router.post("/bulk/names")
+async def create_athletes_from_names(
+    console: CurrentConsole,
+    keys: Annotated[list[str] | None, Form()] = None,
+    sport: Annotated[str | None, Form()] = None,
+    batch: Annotated[str | None, Form()] = None,
+) -> HTMLResponse:
+    filters = _filters(None, None, sport, _uuid(batch))
+    if not keys:
+        return await _name_groups(console, filters, none_chosen=True, status_code=422)
+    try:
+        with _as_action_errors():
+            outcome = await curation.create_athletes_from_names(
+                console.database, console.plugins, filters, keys, console.principal
+            )
+    except ActionFailedError as failure:
+        return await _name_groups(
+            console, filters, failure=failure, status_code=failure.status_code
+        )
+    return await _name_groups(console, filters, outcome=outcome)
+
+
+async def _name_groups(
+    console: Console,
+    filters: curation.StagedFilter,
+    *,
+    choose_all: bool = False,
+    none_chosen: bool = False,
+    outcome: curation.BulkMatchOutcome | None = None,
+    failure: ActionFailedError | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    groups: list[curation.NameGroup] = []
+    try:
+        with _as_action_errors():
+            groups = await curation.name_groups(
+                console.database, console.plugins, filters, console.principal
+            )
+    except ActionFailedError as refused:
+        failure = failure or refused
+        status_code = refused.status_code
+    return console.render(
+        "bulk_names.html",
+        status_code=status_code,
+        groups=groups,
+        filters=filters,
+        sports=sorted(console.plugins.sports),
+        scope_query=_queue_query(filters),
+        choose_all=choose_all,
+        none_chosen=none_chosen,
+        outcome=outcome,
+        failure=failure,
+    )
+
+
 def _uuid(value: str | None) -> UUID | None:
     try:
         return UUID(value) if value else None

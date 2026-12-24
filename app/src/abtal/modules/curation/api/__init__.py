@@ -29,6 +29,7 @@ from abtal.modules.curation.domain import (
     InvalidInputError,
     InvalidTransitionError,
     MatchStatus,
+    NameGroup,
     NotAllowedError,
     NotReadyError,
     PublishOutcome,
@@ -449,6 +450,66 @@ class SourceMatchOut(BaseModel):
         )
 
 
+class NameAthleteOut(BaseModel):
+    key: str = Field(description="Choose the group by this key; it stays while its rows do")
+    sport: str
+    name_en: str | None
+    name_ar: str | None
+    rows: int
+    competitions: int
+    first_date: date | None
+    last_date: date | None
+    gender: str | None = Field(description="From the rows' categories; null when they disagree")
+    blocked: str | None = Field(description="Why it can't be created in bulk; null when it can")
+
+    @classmethod
+    def of(cls, group: NameGroup) -> "NameAthleteOut":
+        return cls(
+            key=group.key,
+            sport=group.sport_key,
+            name_en=group.name_en,
+            name_ar=group.name_ar,
+            rows=group.rows,
+            competitions=group.competitions,
+            first_date=group.first_date,
+            last_date=group.last_date,
+            gender=group.gender,
+            blocked=group.blocked,
+        )
+
+
+class NameMatchIn(BaseModel):
+    """The name groups the curator decided are one person each, within the scope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    batch: UUID | None = None
+    sport: str | None = Field(default=None, examples=["squash"])
+    keys: list[str] = Field(min_length=1, max_length=500)
+
+    def to_filter(self) -> StagedFilter:
+        return StagedFilter(batch_id=self.batch, sport_key=self.sport)
+
+
+class SkippedName(BaseModel):
+    name: str
+    reason: str
+
+
+class NameMatchOut(BaseModel):
+    athletes_created: int
+    rows_matched: int
+    skipped: list[SkippedName] = Field(description="Left for a person, with why")
+
+    @classmethod
+    def of(cls, outcome: BulkMatchOutcome) -> "NameMatchOut":
+        return cls(
+            athletes_created=outcome.athletes_created,
+            rows_matched=outcome.rows_matched,
+            skipped=[SkippedName(name=n, reason=r) for n, r in outcome.skipped],
+        )
+
+
 class ApprovalFailure(BaseModel):
     staged_result_id: UUID
     detail: str
@@ -771,6 +832,41 @@ async def match_source_athletes(
             database, plugins, body.to_filter(), principal
         )
     return SourceMatchOut.of(outcome)
+
+
+@router.get(
+    "/name-athletes",
+    summary="Pending rows without a source ID, grouped by the name as written, largest first",
+)
+async def list_name_athletes(
+    *,
+    principal: CurrentPrincipal,
+    database: Db,
+    plugins: Plugins,
+    batch: UUID | None = None,
+    sport: str | None = None,
+) -> list[NameAthleteOut]:
+    filters = StagedFilter(batch_id=batch, sport_key=sport)
+    with _as_problems():
+        groups = await curation.name_groups(database, plugins, filters, principal)
+    return [NameAthleteOut.of(g) for g in groups]
+
+
+@router.post(
+    "/name-athletes/matches",
+    summary=(
+        "Create one athlete for each chosen name group and match its rows (curators decide; "
+        "names never match on their own); each group in its own transaction"
+    ),
+)
+async def match_name_athletes(
+    principal: CurrentPrincipal, database: Db, plugins: Plugins, body: NameMatchIn
+) -> NameMatchOut:
+    with _as_problems():
+        outcome = await curation.create_athletes_from_names(
+            database, plugins, body.to_filter(), body.keys, principal
+        )
+    return NameMatchOut.of(outcome)
 
 
 @router.post(

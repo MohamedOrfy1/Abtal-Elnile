@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% set active = "queue" %}
+{% block title %}{{ t("names.title") }}{% endblock %}
+{% block main %}
+{# Create athletes from names: rows without a source ID can only be grouped by the name as
+   written, so a curator chooses, name by name, which groups are one person. #}
+<h1>{{ t("names.title") }}</h1>
+<p class="meta">{{ t("names.intro") }}</p>
+<p><a href="/console/queue">{{ t("names.back") }}</a></p>
+<form class="filters" method="get" action="/console/bulk/names">
+  {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+  <label>{{ t("queue.filter.sport") }}
+    <select name="sport">
+      <option value="">{{ t("queue.filter.all") }}</option>
+      {% for sport in sports %}
+      <option value="{{ sport }}"{% if filters.sport_key == sport %} selected{% endif %}>{{ t.sport(sport) }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button class="button secondary" type="submit">{{ t("queue.filter.apply") }}</button>
+</form>
+{% include "_failure.html" %}
+{% if none_chosen %}<div class="notice error" role="alert">{{ t("names.none_chosen") }}</div>{% endif %}
+{% if outcome %}
+<div class="notice" role="status">
+  {{ t("names.created", created=outcome.athletes_created, rows=outcome.rows_matched) }}
+  {% if outcome.skipped %}
+  <details>
+    <summary>{{ t("bulk.left", count=outcome.skipped | length) }}</summary>
+    <ul>{% for name, reason in outcome.skipped %}<li><span lang="en" dir="ltr">{{ name }}</span>: {{ reason }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% if groups %}
+<p class="actions">
+  <a class="button secondary" href="/console/bulk/names?{{ scope_query }}{{ '&' if scope_query }}all=1">{{ t("names.choose_all") }}</a>
+  <a class="button secondary" href="/console/bulk/names?{{ scope_query }}">{{ t("names.choose_none") }}</a>
+</p>
+<form method="post" action="/console/bulk/names">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if filters.sport_key %}<input type="hidden" name="sport" value="{{ filters.sport_key }}">{% endif %}
+  {% if filters.batch_id %}<input type="hidden" name="batch" value="{{ filters.batch_id }}">{% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col"><span class="meta">{{ t("queue.col.select") }}</span></th>
+          <th scope="col">{{ t("names.col.name") }}</th>
+          <th scope="col">{{ t("queue.filter.sport") }}</th>
+          <th scope="col">{{ t("names.col.gender") }}</th>
+          <th scope="col" class="number">{{ t("names.col.results") }}</th>
+          <th scope="col" class="number">{{ t("names.col.competitions") }}</th>
+          <th scope="col">{{ t("names.col.dates") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for group in groups %}
+        <tr>
+          <td>{% if not group.blocked %}<input type="checkbox" name="keys" value="{{ group.key }}" aria-label="{{ t('queue.col.select') }}"{% if choose_all %} checked{% endif %}>{% endif %}</td>
+          <td>{{ t.pick(group.name_ar, group.name_en) or t("queue.unnamed") }}
+            {% if group.blocked %}<div><span class="chip problem" lang="en" dir="ltr">{{ group.blocked }}</span></div>{% endif %}</td>
+          <td>{{ t.sport(group.sport_key) }}</td>
+          <td>{{ t("gender." ~ group.gender) if group.gender else "" }}</td>
+          <td class="number">{{ group.rows }}</td>
+          <td class="number">{{ group.competitions }}</td>
+          <td>{{ t.date(group.first_date) }}{% if group.last_date and group.last_date != group.first_date %} – {{ t.date(group.last_date) }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="actions spaced">
+    <button class="button" type="submit">{{ t("names.create") }}</button>
+  </div>
+</form>
+{% else %}
+<div class="panel sunk"><p>{{ t("names.empty") }}</p></div>
+{% endif %}
+{% endblock %}

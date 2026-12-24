@@ -41,6 +41,7 @@ from abtal.modules.curation.domain import (
     InvalidTransitionError,
     MatchStatus,
     MergeOutcome,
+    NameGroup,
     NotAllowedError,
     NotReadyError,
     PublishOutcome,
@@ -70,6 +71,7 @@ from abtal.modules.curation.domain import (
     edited,
     external_key,
     match_score,
+    name_group_key,
     read_csv,
     source_item_problem,
     split_external_id,
@@ -104,6 +106,7 @@ __all__ = [
     "InvalidTransitionError",
     "MatchStatus",
     "MergeOutcome",
+    "NameGroup",
     "NotAllowedError",
     "NotReadyError",
     "PublishOutcome",
@@ -121,6 +124,7 @@ __all__ = [
     "confirm_athlete",
     "correct_result",
     "create_athlete_for",
+    "create_athletes_from_names",
     "create_athletes_from_source_ids",
     "edit_athlete",
     "edit_staged",
@@ -129,6 +133,7 @@ __all__ = [
     "get_staged",
     "list_staged",
     "merge_athletes",
+    "name_groups",
     "publish",
     "read_audit",
     "receive_csv",
@@ -817,6 +822,139 @@ def _gender_of(plugins: PluginRegistry, row: StagedResult) -> athletes.AthleteGe
     value = categories.get(row.category_key or "")
     known = {g.value for g in athletes.AthleteGender}
     return athletes.AthleteGender(value) if value in known else None
+
+
+async def name_groups(
+    database: Database, plugins: PluginRegistry, filters: StagedFilter, principal: Principal
+) -> list[NameGroup]:
+    """Pending rows without a source ID, grouped by sport and the name as written, the largest
+    group first: what a curator chooses from for "create athletes from names"."""
+    _require(principal, Role.CURATOR)
+    async with unit_of_work(database) as uow:
+        waiting = await repo.unmatched_without_source(uow.session, _without_source(filters))
+        groups = _by_name(waiting)
+        found = [await _name_group(uow, plugins, key, rows) for key, rows in groups.items()]
+    found.sort(key=lambda g: (-g.rows, g.name_en or g.name_ar or "", g.sport_key))
+    return found
+
+
+async def create_athletes_from_names(
+    database: Database,
+    plugins: PluginRegistry,
+    filters: StagedFilter,
+    keys: Sequence[str],
+    principal: Principal,
+) -> BulkMatchOutcome:
+    """Give each name group the curator chose one new athlete and match all its rows to them,
+    each group in its own transaction.
+
+    Names alone never match a row by themselves (domain model, "Athlete matching"): here the
+    curator decides, group by group, that the rows are one person, and every row is audited under
+    them. A group is still left for a person when its name now looks like an athlete on the
+    platform, is one word, or its rows disagree on gender or date of birth.
+    """
+    actor = _require(principal, Role.CURATOR)
+    async with unit_of_work(database) as uow:
+        waiting = await repo.unmatched_without_source(uow.session, _without_source(filters))
+    groups = _by_name(waiting)
+    created = matched = 0
+    skipped: list[tuple[str, str]] = []
+    for key in dict.fromkeys(keys):  # the order chosen, each once
+        rows = groups.get(key)
+        if not rows:
+            skipped.append((key, "no results wait under this name any more"))
+            continue
+        label = rows[0].athlete.name_en or rows[0].athlete.name_ar or key
+        try:
+            async with unit_of_work(database) as uow:
+                matched += await _athlete_for_name(uow, plugins, rows, actor)
+        except BulkSkipError as reason:
+            skipped.append((label, str(reason)))
+            continue
+        except PUBLISH_ERRORS as exc:
+            skipped.append((label, str(exc)))
+            continue
+        created += 1
+    logger.info(
+        "curation.athletes_created_from_names",
+        created=created,
+        rows=matched,
+        skipped=len(skipped),
+    )
+    return BulkMatchOutcome(created, 0, matched, tuple(skipped))
+
+
+def _without_source(filters: StagedFilter) -> StagedFilter:
+    return replace(filters, athlete_external_id=None)
+
+
+def _by_name(rows: Sequence[StagedResult]) -> dict[str, list[StagedResult]]:
+    groups: dict[str, list[StagedResult]] = {}
+    for row in rows:
+        key = name_group_key(row.sport_key, row.athlete.name_en, row.athlete.name_ar)
+        groups.setdefault(key, []).append(row)
+    return groups
+
+
+async def _name_group(
+    uow: UnitOfWork, plugins: PluginRegistry, key: str, rows: Sequence[StagedResult]
+) -> NameGroup:
+    genders = {_gender_of(plugins, row) for row in rows}
+    days = sorted(row.event_date for row in rows if row.event_date)
+    try:
+        await _check_creatable(uow, plugins, rows)
+        blocked = None
+    except BulkSkipError as reason:
+        blocked = str(reason)
+    (gender,) = genders if len(genders) == 1 else (None,)
+    return NameGroup(
+        key=key,
+        sport_key=rows[0].sport_key,
+        name_en=rows[0].athlete.name_en,
+        name_ar=rows[0].athlete.name_ar,
+        rows=len(rows),
+        competitions=len({row.competition_name_en for row in rows}),
+        first_date=days[0] if days else None,
+        last_date=days[-1] if days else None,
+        gender=gender.value if gender else None,
+        blocked=blocked,
+    )
+
+
+async def _check_creatable(
+    uow: UnitOfWork, plugins: PluginRegistry, rows: Sequence[StagedResult]
+) -> athletes.NewAthlete:
+    """The athlete these rows describe, or ``BulkSkipError``. The match status was set when the
+    rows were staged, so the name is checked again against the athletes on the platform now."""
+    new = _new_athlete(plugins, rows)
+    _, _, candidates = await suggest_athletes(uow, rows[0].athlete)
+    if candidates:
+        raise BulkSkipError("looks like an athlete already on the platform: match by hand")
+    return new
+
+
+async def _athlete_for_name(
+    uow: UnitOfWork, plugins: PluginRegistry, rows: Sequence[StagedResult], actor: Actor
+) -> int:
+    """Register the athlete one name group describes and match its rows: how many."""
+    locked = [await _locked(uow, row.id) for row in rows]  # oldest first, as everywhere
+    if any(
+        row.review_status is not ReviewStatus.PENDING
+        or row.athlete_id is not None
+        or row.athlete.external_id
+        for row in locked
+    ):
+        raise BulkSkipError("someone matched these results meanwhile")
+    new = await _check_creatable(uow, plugins, locked)
+    registered = await athletes.register_athlete(uow, new, actor)
+    first, *others = locked
+    created = replace(first, match_status=MatchStatus.NEW, athlete_id=registered.id)
+    await _remember_source_identity(uow, created, actor)
+    await _save(uow, first, created, "staged_result.matched", actor)
+    for row in others:
+        same = replace(row, match_status=MatchStatus.CONFIRMED, athlete_id=registered.id)
+        await _save(uow, row, same, "staged_result.matched_by_name", actor)
+    return len(locked)
 
 
 async def approve_all(
