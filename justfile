@@ -162,9 +162,11 @@ manifests:
 server playbook *args: _ansible-collections
     cd infra/ansible && {{ansible}} ansible-playbook {{playbook}}.yml {{args}}
 
-# Run Terraform for Cloudflare with the token from ~/.abtal/cloudflare.env, e.g. `just tf plan`
+# Run Terraform for Cloudflare with the token from ~/.abtal/cloudflare.env, e.g. `just tf plan`.
+# It runs from the official image, so it needs only Docker; the version matches CI.
 tf *args:
-    source ~/.abtal/cloudflare.env && cd infra/terraform/cloudflare && terraform {{args}}
+    source ~/.abtal/cloudflare.env && docker run --rm -it -v "$PWD/infra/terraform/cloudflare":/w -w /w \
+        -e CLOUDFLARE_API_TOKEN hashicorp/terraform:1.17.3 {{args}}
 
 # Lint the server playbooks (syntax included)
 server-lint: _ansible-collections
