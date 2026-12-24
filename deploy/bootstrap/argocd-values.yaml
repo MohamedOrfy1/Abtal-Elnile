@@ -9,6 +9,24 @@ applicationSet:
 configs:
   params:
     server.insecure: true   # never exposed publicly; reached with `kubectl port-forward`
+  cm:
+    # k3s's local-path storage binds a volume only when a pod first uses it, so the adapters'
+    # `documents` claim waits for the first CronJob run. Report that wait as healthy.
+    resource.customizations.health.PersistentVolumeClaim: |
+      hs = {}
+      if obj.status ~= nil and obj.status.phase == "Bound" then
+        hs.status = "Healthy"
+        hs.message = "Bound"
+        return hs
+      end
+      if obj.status ~= nil and obj.status.phase == "Pending" then
+        hs.status = "Healthy"
+        hs.message = "Waiting for its first pod (WaitForFirstConsumer)"
+        return hs
+      end
+      hs.status = "Progressing"
+      hs.message = "Not bound yet"
+      return hs
 controller:
   resources:
     requests: { cpu: 100m, memory: 256Mi }

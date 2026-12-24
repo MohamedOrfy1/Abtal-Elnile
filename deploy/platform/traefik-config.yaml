@@ -10,6 +10,14 @@ spec:
     service:
       spec:
         type: ClusterIP  # only cloudflared reaches it; a LoadBalancer would also open NodePorts
+    # A ClusterIP service has no load-balancer address to copy into each Ingress's status, and
+    # Argo CD reports an Ingress without one as Progressing. Publish the in-cluster name instead.
+    providers:
+      kubernetesIngress:
+        publishedService:
+          enabled: false
+        ingressEndpoint:
+          hostname: traefik.kube-system.svc.cluster.local
     additionalArguments:
       - "--entryPoints.web.forwardedHeaders.trustedIPs=10.42.0.0/16"
     resources:
