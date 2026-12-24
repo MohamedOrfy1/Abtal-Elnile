@@ -207,6 +207,32 @@ def test_each_draw_carries_its_own_tier() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "label", "category"),
+    [
+        ("Men's Mozart Open", "Women", "senior_men"),
+        ("Women's Paraguay Open", "Men", "senior_women"),
+        ("Women’s Open", "Men", "senior_women"),
+        ("Mens Open", "Women", "senior_women"),
+    ],
+)
+def test_a_tournament_named_for_one_draw_overrides_a_wrong_label(
+    name: str, label: str, category: str
+) -> None:
+    doc = page(
+        "<tr>"
+        + tournament(name, label, tiers=("Challenger 6",))
+        + "<td>1–7 December</td>"
+        + f"<td>{player('Khaled Labib')}</td><td></td><td></td><td></td></tr>"
+    )
+
+    [found] = parsed(doc)
+
+    assert found.event.category == category
+    assert found.external_key.endswith(f":{category}:Khaled_Labib")
+    assert found.payload == {"placement_round": "W", "tier": "challenger_6"}
+
+
 def test_an_unknown_tier_is_left_out() -> None:
     doc = page(
         "<tr>"
