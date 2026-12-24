@@ -12,6 +12,10 @@ resources:
 images:
   - name: abtal
     newName: ghcr.io/mohamedorfy1/abtal
+# Applied first (wave -2), so the migrate job (wave -1) and the pods (wave 0) can read it.
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 configMapGenerator:
   - name: abtal-config
     literals:

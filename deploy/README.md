@@ -11,7 +11,7 @@ and validates all of it (`just manifests`).
 | `secrets/` | `secrets` | -1 | The namespaces, then every Sealed Secret |
 | `platform/` | `platform` | 0 | Postgres (CloudNativePG), RabbitMQ, Redis, Meilisearch, Keycloak, cloudflared, Traefik settings, NetworkPolicies |
 | (Helm) | `otel-collector` | 0 | OpenTelemetry Collector, sending to Grafana Cloud (ADR-011) |
-| `app/overlays/prod` | `abtal` | 1 | The app: api (2–4 pods), worker, relay, the migrate PreSync Job, adapter CronJobs |
+| `app/overlays/prod` | `abtal` | 1 | The app: api (2–4 pods), worker, relay, the migrate Job (a Sync hook, before the pods), adapter CronJobs |
 
 Versions match `compose.yaml`, so production runs what the tests ran against. The app image is
 `ghcr.io/mohamedorfy1/abtal`, built for arm64 and amd64 by `release.yml`.
@@ -45,7 +45,7 @@ Versions match `compose.yaml`, so production runs what the tests ran against. Th
 ## Deploying and rolling back
 
 `release.yml` publishes `sha-<commit>` for every green `main`. A deploy is a commit that changes
-`newTag` in `app/overlays/prod/kustomization.yaml`; Argo CD runs `migrate` (PreSync) then rolls
+`newTag` in `app/overlays/prod/kustomization.yaml`; Argo CD runs `migrate` (a Sync hook in wave -1) then rolls
 the pods. Rollback is `git revert` of that commit (migrations are expand-only, so the older
 version still runs).
 
