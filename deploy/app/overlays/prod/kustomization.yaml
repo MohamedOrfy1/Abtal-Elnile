@@ -6,7 +6,7 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/mohamedorfy1/abtal  # as the base names it
-    newTag: sha-3ec745d39b12
+    newTag: sha-834cec44c311
 configMapGenerator:
   - name: abtal-config
     behavior: merge
